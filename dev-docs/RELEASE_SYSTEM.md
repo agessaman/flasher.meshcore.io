@@ -27,19 +27,28 @@ observer-firmware-dev  ──build──▶ observer-mqtt-beta-latest ─▶ obs
         └─(release job commits to flasher repo)─▶ v/ , beta/v/  (slim OTA manifests) ─────▶ devices (`ota check`)
 ```
 
-Two fully separated release channels:
+Two fully separated release channels, plus a temporary test channel:
 
-| | Production (stable) | Dev/Beta |
-|---|---|---|
-| Branch | `observer-firmware` (renamed from `mqtt-bridge-implementation-flex`, 2026-07-20) | `observer-firmware-dev` |
-| Workflow | `build-observer-firmwares.yml` | `build-observer-firmwares-beta.yml` |
-| Release tag | `observer-mqtt-latest` | `observer-mqtt-beta-latest` |
-| Download host (Worker) | `observer-fw.gessaman.com` | `observer-fw-beta.gessaman.com` |
-| OTA manifest base | `observer.gessaman.com/v` | `observer.gessaman.com/beta/v` |
-| Build counter | `observer-build-counter.json` | `observer-beta-build-counter.json` |
-| Filename tag | none | `-dev` (`<env>-v1.16.0-dev-<hash>.bin`) |
-| Embedded version tag | `-observer-` | `-observer-beta-dev-` |
-| Dropdown label | `v1.16.0` (preselected) | `v1.16.0-dev` |
+| | Production (stable) | Dev/Beta | Poll test (temporary) |
+|---|---|---|---|
+| Branch | `observer-firmware` (renamed from `mqtt-bridge-implementation-flex`, 2026-07-20) | `observer-firmware-dev` | `observer-firmware-poll` |
+| Workflow | `build-observer-firmwares.yml` | `build-observer-firmwares-beta.yml` | `build-observer-firmwares-poll.yml` (only on its branch) |
+| Release tag | `observer-mqtt-latest` | `observer-mqtt-beta-latest` | `observer-mqtt-poll-latest` |
+| Download host (Worker) | `observer-fw.gessaman.com` | `observer-fw-beta.gessaman.com` | `observer-fw-poll.gessaman.com` |
+| OTA manifest base | `observer.gessaman.com/v` | `observer.gessaman.com/beta/v` | `observer.gessaman.com/poll/v` |
+| Build counter | `observer-build-counter.json` | `observer-beta-build-counter.json` | `observer-poll-build-counter.json` |
+| Filename tag | none | `-dev` (`<env>-v1.16.0-dev-<hash>.bin`) | `-poll` |
+| Embedded version tag | `-observer-` | `-observer-beta-dev-` | `-observer-beta-poll-` |
+| Dropdown label | `v1.16.0` (preselected) | `v1.16.0-dev` | `v1.18.0-poll` |
+
+The poll channel is beta plus repeater polling (`feat/repeater-poll`), built for
+a fixed list of PSRAM repeater envs only, for wider testing before the feature
+merges into dev. Its builds carry the usual prod/beta bases, so `ota branch beta`
+moves a node off it; `ota branch` reports its native channel as `custom`. To
+retire it once polling is on dev: push one last build with
+`OTA_MANIFEST_BASE_URL` = the beta URL (verify `--expect beta`) so poll nodes OTA
+onto a beta-native image, then remove the `RELEASE_FEED` entry, delete the poll
+Worker and drop the branch.
 
 Three invariants hold the separation together:
 
@@ -251,7 +260,8 @@ Configured by the `RELEASE_FEED` var in `cloudflare-worker/wrangler.toml`:
 
 ```toml
 RELEASE_FEED = '[{"tag":"observer-mqtt-latest","suffix":"","proxy":"https://observer-fw.gessaman.com"},
-                 {"tag":"observer-mqtt-beta-latest","suffix":"-dev","proxy":"https://observer-fw-beta.gessaman.com"}]'
+                 {"tag":"observer-mqtt-beta-latest","suffix":"-dev","proxy":"https://observer-fw-beta.gessaman.com"},
+                 {"tag":"observer-mqtt-poll-latest","suffix":"-poll","proxy":"https://observer-fw-poll.gessaman.com"}]'
 ```
 
 - **Order matters: stable first** (it becomes the preselected version).
@@ -270,13 +280,14 @@ RELEASE_FEED = '[{"tag":"observer-mqtt-latest","suffix":"","proxy":"https://obse
 
 ### 3.4 Firmware download proxies
 
-Two separate Workers (deliberately separate deployments, so a bad beta deploy
-cannot break production downloads):
+Separate Workers per channel (deliberately separate deployments, so a bad beta
+deploy cannot break production downloads):
 
 | Worker | Config | Host | Proxies |
 |---|---|---|---|
 | `meshcore-firmware-proxy` | `wrangler.toml` | `observer-fw.gessaman.com` | `observer-mqtt-latest` + serves `/releases` |
 | `meshcore-firmware-proxy-beta` | `wrangler.beta.toml` | `observer-fw-beta.gessaman.com` | `observer-mqtt-beta-latest` |
+| `meshcore-firmware-proxy-poll` | `wrangler.poll.toml` | `observer-fw-poll.gessaman.com` | `observer-mqtt-poll-latest` |
 
 `/<file>.bin` → GitHub release asset, re-served with permissive CORS (release
 downloads redirect to a host that sends no CORS headers, and WebSerial
@@ -285,6 +296,8 @@ responses cache hard (24 h, immutable). A strict filename allowlist prevents
 open-proxy abuse.
 
 Deploy: `cd cloudflare-worker && npx wrangler deploy [-c wrangler.beta.toml]`.
+Each Worker needs its own `GITHUB_TOKEN` secret (`npx wrangler secret put
+GITHUB_TOKEN [-c <file>]`); asset fetches through the REST API 403 without it.
 **Do not pre-create DNS records** — `custom_domain = true` makes Cloudflare
 own the hostname; a hand-made record conflicts.
 
@@ -384,6 +397,7 @@ error (`ERR: manifest HTTP 301`):
 (http.request.full_uri wildcard "http://*")
 and (not starts_with(http.request.uri.path, "/v/"))
 and (not starts_with(http.request.uri.path, "/beta/v/"))
+and (not starts_with(http.request.uri.path, "/poll/v/"))
 ```
 
 ⚠ This failure mode is **invisible to curl/browser testing** (everything else
@@ -445,8 +459,11 @@ Checklist (each item is load-bearing; the machinery generalises):
 1. Branch + a copy of the beta workflow with its own: `RELEASE_TAG`,
    `COUNTER_URL`/`COUNTER_FILE`, `MANIFEST_DIR`, `OTA_MANIFEST_BASE_URL`,
    `OTA_CHANNEL_TAG`, `FILENAME_CHANNEL_TAG` (lowercase only), `STATIC_PATH`.
+   A channel that is neither prod nor beta verifies with
+   `verify_ota_channel.py --expect custom`.
 2. New proxy Worker config (copy `wrangler.beta.toml`; new `name`, hostname,
-   `RELEASE_BASE`) → `npx wrangler deploy -c <file>`.
+   `RELEASE_BASE`) → `npx wrangler deploy -c <file>`, then
+   `npx wrangler secret put GITHUB_TOKEN -c <file>`.
 3. Add the channel to `RELEASE_FEED` in `wrangler.toml` (order = dropdown
    order; stable stays first) → redeploy the production Worker.
 4. **Add the manifest prefix to the Cloudflare redirect-rule exemptions** (§5).
