@@ -9,7 +9,7 @@ Repos:
 
 | Repo | Role |
 |---|---|
-| `agessaman/MeshCore` | firmware source + the two publish workflows |
+| `agessaman/MeshCore` | firmware source and the publish workflows |
 | `agessaman/flasher.meshcore.io` | flasher SPA, OTA manifests, Cloudflare Workers, this doc |
 
 ---
@@ -21,42 +21,52 @@ MeshCore branches                GitHub releases              Cloudflare Workers
 ─────────────────                ───────────────              ──────────────────            ─────────────────────
 observer-firmware      ──build──▶ observer-mqtt-latest      ─▶ observer-fw.gessaman.com   ─▶ downloads (stable)
 observer-firmware-dev  ──build──▶ observer-mqtt-beta-latest ─▶ observer-fw-beta.gessaman  ─▶ downloads (dev)
+observer-firmware-poll ──build──▶ observer-mqtt-poll-latest ─▶ observer-fw-poll.gessaman  ─▶ downloads (poll)
                                         │
                                         └───── /releases (on observer-fw) ────────────────▶ Version dropdown
         │
-        └─(release job commits to flasher repo)─▶ v/ , beta/v/  (slim OTA manifests) ─────▶ devices (`ota check`)
+        └─(release job commits to flasher repo)─▶ v/, beta/v/, poll/v/ (slim OTA manifests) ─────▶ devices (`ota check`)
 ```
 
-Two fully separated release channels:
+Two fully separated release channels, plus a temporary test channel:
 
-| | Production (stable) | Dev/Beta |
-|---|---|---|
-| Branch | `observer-firmware` (renamed from `mqtt-bridge-implementation-flex`, 2026-07-20) | `observer-firmware-dev` |
-| Workflow | `build-observer-firmwares.yml` | `build-observer-firmwares-beta.yml` |
-| Release tag | `observer-mqtt-latest` | `observer-mqtt-beta-latest` |
-| Download host (Worker) | `observer-fw.gessaman.com` | `observer-fw-beta.gessaman.com` |
-| OTA manifest base | `observer.gessaman.com/v` | `observer.gessaman.com/beta/v` |
-| Build counter | `observer-build-counter.json` | `observer-beta-build-counter.json` |
-| Filename tag | none | `-dev` (`<env>-v1.16.0-dev-<hash>.bin`) |
-| Embedded version tag | `-observer-` | `-observer-beta-dev-` |
-| Dropdown label | `v1.16.0` (preselected) | `v1.16.0-dev` |
+| | Production (stable) | Dev/Beta | Poll test (temporary) |
+|---|---|---|---|
+| Branch | `observer-firmware` (renamed from `mqtt-bridge-implementation-flex`, 2026-07-20) | `observer-firmware-dev` | `observer-firmware-poll` |
+| Workflow | `build-observer-firmwares.yml` | `build-observer-firmwares-beta.yml` | `build-observer-firmwares-poll.yml` (only on its branch) |
+| Release tag | `observer-mqtt-latest` | `observer-mqtt-beta-latest` | `observer-mqtt-poll-latest` |
+| Download host (Worker) | `observer-fw.gessaman.com` | `observer-fw-beta.gessaman.com` | `observer-fw-poll.gessaman.com` |
+| OTA manifest base | `observer.gessaman.com/v` | `observer.gessaman.com/beta/v` | `observer.gessaman.com/poll/v` |
+| Build counter | `observer-build-counter.json` | `observer-beta-build-counter.json` | `observer-poll-build-counter.json` |
+| Filename tag | none | `-dev` (`<env>-v1.16.0-dev-<hash>.bin`) | `-poll` |
+| Embedded version tag | `-observer-` | `-observer-beta-dev-` | `-observer-beta-poll-` |
+| Dropdown label | `v1.16.0` (preselected) | `v1.16.0-dev` | `v1.18.0-poll` |
+
+The poll channel adds repeater polling to beta and builds the PSRAM repeater
+variants listed in MeshCore's `scripts/poll-ota-variants.txt`. On these variants,
+use `ota branch poll`, `ota branch dev`, or `ota branch prod` and then run
+`ota update`. Existing nodes need an update on their current channel before
+they can select poll. Prod and beta preserve the poll settings in `/mqtt.json`
+when saving observer settings, so the polling setup is available on return.
+
+To retire poll once the feature ships in dev, publish a final
+beta-native image into the poll feed and verify it with `--expect beta`.
+Devices with `ota branch default` follow beta after installing it. Devices with
+an explicit `ota branch poll` preference should run `ota branch beta` and
+`ota update` before the poll feed is removed.
 
 Three invariants hold the separation together:
 
 1. **The channel IS the OTA manifest URL.** `OTA_MANIFEST_BASE` is baked into
    each binary at build time as its *native* channel, and a node updates within
-   it by default. Since 2026-10-03 every observer binary also carries both
-   channel bases (`OTA_MANIFEST_BASE_STABLE` / `_DEV`), and `ota branch
-   prod|beta|default` (saved in `/prefs.json` as `ota_ch`) makes `ota update`
-   pull from another channel. Off the native channel, the target is always an
-   update (build numbers aren't comparable across counters), and the switch is
-   gated: the image is written without rebooting, its `ota-compat:<gen>[+eth]`
-   tag is read, and boot is pointed back at the running image unless the
-   target's state generation is at least the node's own and it keeps the node's
-   transports. Prod is gen 1 (`/mqtt_prefs`), beta gen 2 (`/mqtt.json`), so
-   beta→prod is refused until dev merges into prod (v1.18). Bump
-   `OTA_STATE_GEN` in `src/helpers/OtaChannel.h` whenever a build starts storing
-   state older builds cannot read.
+   it by default. Observer binaries also carry the prod, beta, and poll manifest
+   URLs. `ota branch prod|beta|poll|default` stores the choice in `/prefs.json`
+   as `ota_ch`. Off the native channel, the target is always an update because
+   each channel has its own counter. The updater checks the target image's
+   `ota-compat:<gen>[+eth]` tag before reboot. The target must support the
+   running node's state generation and transport capabilities. All three
+   current channels use generation 2 (`/mqtt.json`). Bump `OTA_STATE_GEN` in
+   `src/helpers/OtaChannel.h` when an older build cannot read the saved state.
 2. **Separate release tags are mandatory, not cosmetic** — asset pruning
    (`KEEP_BUILDS=2`) runs per tag; a shared tag would make each channel delete
    the other's binaries.
@@ -112,11 +122,11 @@ is the backstop that keeps such a build from deleting live manifests.
 
 ### 2.2 The publish workflows
 
-Both live in `.github/workflows/` and share the same three-job shape. They are
+The workflows live in `.github/workflows/` and share the same three-job shape. They are
 push-triggered on their branch, with `paths-ignore` for `.github/**`, `**.md`,
 `docs/**`, and repo-meta files — so **workflow-only and docs-only commits do
 not trigger builds** (docs/changelog sync is `sync-flasher-content.yml`'s job).
-`workflow_dispatch` exists on both but the fork's default branch (`dev`, an
+`workflow_dispatch` exists on all three but the fork's default branch (`dev`, an
 upstream mirror) doesn't carry these workflows, so GitHub only sometimes
 surfaces dispatch; push is the operative trigger.
 
@@ -125,17 +135,12 @@ surfaces dispatch; push is the operative trigger.
    and computes the build number by fetching the channel's **live** counter
    JSON (same base ⇒ N=prev+1, new base ⇒ N=1). Read-only; the release job is
    the sole counter writer, so failed builds never burn a number.
-2. **build** ×14 — PlatformIO toolchain cache, then `build.sh` per shard with
-   `FIRMWARE_BUILD_NUMBER` stamped. **Both** workflows then run
-   `scripts/verify_ota_channel.py --expect prod|beta` over every `.bin` in
-   `out/`. Since every binary carries both channel URLs, a URL's presence proves
-   nothing; the script reads the `ota-base-native|stable|dev:` tags instead and
-   requires the native one to be this channel's URL, the other two to match the
-   workflow's `OTA_MANIFEST_BASE_STABLE_URL` / `_DEV_URL`, and exactly one
-   `ota-compat:` tag. The manifest base is a compile-time `-D`, so a build that
-   lost it or picked up the wrong channel is invisible until a node runs
-   `ota check`. Both workflows declare all three URLs in `env:`, so the check
-   asserts against the values the build was handed.
+2. **build** — PlatformIO toolchain cache, then `build.sh` per shard with
+   `FIRMWARE_BUILD_NUMBER` stamped. The poll workflow uses the shared variant
+   list and three shards. Each workflow runs `scripts/verify_ota_channel.py`
+   with the expected native channel (`prod`, `beta`, or `poll`). The verifier
+   checks `ota-base-native:`, `ota-base-stable:`, `ota-base-dev:`,
+   `ota-base-poll:`, and `ota-compat:` in each output binary.
 3. **release** — runs on a **shallow clone on purpose**: `git rev-parse
    --short HEAD` yields 7 chars shallow / 8 with history, and the asset
    filenames were minted by shallow build jobs. Steps:
@@ -251,7 +256,8 @@ Configured by the `RELEASE_FEED` var in `cloudflare-worker/wrangler.toml`:
 
 ```toml
 RELEASE_FEED = '[{"tag":"observer-mqtt-latest","suffix":"","proxy":"https://observer-fw.gessaman.com"},
-                 {"tag":"observer-mqtt-beta-latest","suffix":"-dev","proxy":"https://observer-fw-beta.gessaman.com"}]'
+                 {"tag":"observer-mqtt-beta-latest","suffix":"-dev","proxy":"https://observer-fw-beta.gessaman.com"},
+                 {"tag":"observer-mqtt-poll-latest","suffix":"-poll","proxy":"https://observer-fw-poll.gessaman.com"}]'
 ```
 
 - **Order matters: stable first** (it becomes the preselected version).
@@ -270,13 +276,14 @@ RELEASE_FEED = '[{"tag":"observer-mqtt-latest","suffix":"","proxy":"https://obse
 
 ### 3.4 Firmware download proxies
 
-Two separate Workers (deliberately separate deployments, so a bad beta deploy
-cannot break production downloads):
+Separate Workers per channel (deliberately separate deployments, so a bad beta
+deploy cannot break production downloads):
 
 | Worker | Config | Host | Proxies |
 |---|---|---|---|
 | `meshcore-firmware-proxy` | `wrangler.toml` | `observer-fw.gessaman.com` | `observer-mqtt-latest` + serves `/releases` |
 | `meshcore-firmware-proxy-beta` | `wrangler.beta.toml` | `observer-fw-beta.gessaman.com` | `observer-mqtt-beta-latest` |
+| `meshcore-firmware-proxy-poll` | `wrangler.poll.toml` | `observer-fw-poll.gessaman.com` | `observer-mqtt-poll-latest` |
 
 `/<file>.bin` → GitHub release asset, re-served with permissive CORS (release
 downloads redirect to a host that sends no CORS headers, and WebSerial
@@ -285,6 +292,8 @@ responses cache hard (24 h, immutable). A strict filename allowlist prevents
 open-proxy abuse.
 
 Deploy: `cd cloudflare-worker && npx wrangler deploy [-c wrangler.beta.toml]`.
+Each Worker needs its own `GITHUB_TOKEN` secret (`npx wrangler secret put
+GITHUB_TOKEN [-c <file>]`); asset fetches through the REST API 403 without it.
 **Do not pre-create DNS records** — `custom_domain = true` makes Cloudflare
 own the hostname; a hand-made record conflicts.
 
@@ -358,7 +367,7 @@ no-PSRAM boards):
 ```
 
 - Manifests are generated per publish from `out/` and committed to this repo
-  (`v/`, `beta/v/`), served by Pages.
+  (`v/`, `beta/v/`, `poll/v/`), served by Pages.
 - **The manifest fetch is plain HTTP** — `ESP32Board.cpp` strips `https://`
   from the baked base to spare TLS heap. See §5 for the Cloudflare rule this
   requires. The firmware *download* (`file`) is HTTPS via the proxy Workers.
@@ -384,13 +393,13 @@ error (`ERR: manifest HTTP 301`):
 (http.request.full_uri wildcard "http://*")
 and (not starts_with(http.request.uri.path, "/v/"))
 and (not starts_with(http.request.uri.path, "/beta/v/"))
+and (not starts_with(http.request.uri.path, "/poll/v/"))
 ```
 
-⚠ This failure mode is **invisible to curl/browser testing** (everything else
-uses HTTPS) — it only shows up on hardware. Any new channel's manifest prefix
-must be added here (see §6.4).
+Test each OTA prefix with an explicit `http://` request and no redirect following.
+The manifest should return HTTP 200. Add each new prefix to this rule (see §6.4).
 
-The two firmware-proxy hostnames are Worker custom domains managed by
+The firmware-proxy hostnames are Worker custom domains managed by
 Cloudflare itself — no manual DNS records (§3.4).
 
 ---
@@ -445,8 +454,11 @@ Checklist (each item is load-bearing; the machinery generalises):
 1. Branch + a copy of the beta workflow with its own: `RELEASE_TAG`,
    `COUNTER_URL`/`COUNTER_FILE`, `MANIFEST_DIR`, `OTA_MANIFEST_BASE_URL`,
    `OTA_CHANNEL_TAG`, `FILENAME_CHANNEL_TAG` (lowercase only), `STATIC_PATH`.
+   A channel that is neither prod nor beta verifies with
+   `verify_ota_channel.py --expect custom`.
 2. New proxy Worker config (copy `wrangler.beta.toml`; new `name`, hostname,
-   `RELEASE_BASE`) → `npx wrangler deploy -c <file>`.
+   `RELEASE_BASE`) → `npx wrangler deploy -c <file>`, then
+   `npx wrangler secret put GITHUB_TOKEN -c <file>`.
 3. Add the channel to `RELEASE_FEED` in `wrangler.toml` (order = dropdown
    order; stable stays first) → redeploy the production Worker.
 4. **Add the manifest prefix to the Cloudflare redirect-rule exemptions** (§5).

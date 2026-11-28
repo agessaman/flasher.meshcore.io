@@ -1,0 +1,27 @@
+# POLL test channel firmware proxy (repeater polling, temporary).
+#
+# Deploy with:  npx wrangler deploy -c wrangler.poll.toml
+# Then set the API token (asset fetches 403 without it):
+#               npx wrangler secret put GITHUB_TOKEN -c wrangler.poll.toml
+#
+# Separate Worker for the same reason as wrangler.beta.toml: no shared
+# deployment with the prod or beta proxies. Do not pre-create a DNS record;
+# custom_domain = true makes Cloudflare create the hostname on deploy.
+#
+# Must stay consistent with .github/workflows/build-observer-firmwares-poll.yml
+# on the MeshCore repo's observer-firmware-poll branch:
+#   STATIC_PATH  = https://observer-fw-poll.gessaman.com   (this hostname)
+#   RELEASE_TAG  = observer-mqtt-poll-latest               (RELEASE_BASE below)
+#
+# Retire with:  npx wrangler delete -c wrangler.poll.toml
+
+name = "meshcore-firmware-proxy-poll"
+main = "src/firmware-proxy.js"
+compatibility_date = "2025-01-01"
+
+routes = [
+  { pattern = "observer-fw-poll.gessaman.com", custom_domain = true }
+]
+
+[vars]
+RELEASE_BASE = "https://github.com/agessaman/MeshCore/releases/download/observer-mqtt-poll-latest"
