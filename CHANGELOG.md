@@ -7,8 +7,118 @@ existing behavior · **Internal** = refactor / under-the-hood · **Docs** = docu
 **Build** / **CI** = build system & automation. **⬆ Upstream sync** marks a merge of the
 upstream MeshCore `dev` branch, which generally pulls in a new MeshCore software version.
 
+### December 2026
+
+- **Docs** — Update firmware notes for v1.19.0  <sub>2026-12-03 · `4d2919de`</sub>
+- **CI** — Bump observer channel base version to v1.19.0  <sub>2026-12-03 · `fe197bd1`</sub>
+- **Fix** · `webconfig` — Keep a rejected admin password an error; mask get ro.password  <sub>2026-12-03 · `cec1e6c2`</sub>
+- ⬆ **Upstream sync** — Synced with upstream MeshCore dev  <sub>2026-12-03 · `30b953c0`</sub>
+- **Change** — Track shared-password logins in RAM, tighten eviction and passwords  <sub>2026-12-02 · `0b1713f8`</sub>
+- **New** — Add a read-only password for repeaters and sensors  <sub>2026-12-02 · `50b7dd73`</sub>
+- **Fix** — Harden upstream telemetry push and repair upstream UI wiring  <sub>2026-12-01 · `5920bf9e`</sub>
+- **Fix** — Address review of the upstream merge  <sub>2026-12-01 · `98c27953`</sub>
+- **Fix** · `webui` — Meet WCAG AA contrast and minimum text size  <sub>2026-12-01 · `ad179ac7`</sub>
+- ⬆ **Upstream sync** — Synced with upstream MeshCore dev  <sub>2026-12-01 · `82600edf`</sub>
+
 ### November 2026
 
+- **CI** · `poll` — Offer ota branch poll on the Heltec V3 repeater observer  <sub>2026-11-29 · `b2cd78e4`</sub>
+- **CI** · `ota` — Let the Xiao S3, Xiao S3 WIO and ThinkNode M7 switch to the poll channel  <sub>2026-11-28 · `6b846f10`</sub>
+- **Fix** · `thinknode-m7` — Bump ESP32-CH390 so the boot probe can read the PHY link  <sub>2026-11-28 · `481519aa`</sub>
+- **New** — Support switching Observer firmware to and from poll  <sub>2026-11-28 · `8d4978d7`</sub>
+- **Fix** · `alerts` — Treat an outage start newer than now as zero elapsed  <sub>2026-11-16 · `d655c5f1`</sub>
+- **Fix** · `mqtt` — Drop the link-outage hold once a renewal reconnect is accepted  <sub>2026-11-11 · `10c48556`</sub>
+- **Fix** · `mqtt` — Count a renewal or queued reconnect as the link-recovery attempt  <sub>2026-11-11 · `ebf660d4`</sub>
+- **Fix** · `mqtt` — Allow for the link poll delay in the flap floor  <sub>2026-11-11 · `0ce7e63d`</sub>
+- **Fix** · `mqtt` — Restore the guard after local rejections and refresh aged queued tokens  <sub>2026-11-11 · `333c3907`</sub>
+- **Fix** · `mqtt` — Hold token renewal bounces for the cross-slot guard  <sub>2026-11-11 · `c5a2d0eb`</sub>
+- **Fix** · `mqtt` — Measure the link flap floor to the session's end  <sub>2026-11-11 · `fbfb35d2`</sub>
+- **Fix** · `mqtt` — Stop link outages from climbing the reconnect ladder  <sub>2026-11-11 · `1e76aae9`</sub>
+- **Fix** · `mqtt` — Keep the full guard while a closed session's disconnect is owed  <sub>2026-11-11 · `c1e9fa1e`</sub>
+- **Fix** · `webconfig` — Rebind port 80 right after a stop  <sub>2026-11-11 · `0aa1ba25`</sub>
+- **Fix** · `mqtt` — Keep the full guard for a reconnect issued over a pending attempt  <sub>2026-11-11 · `2b5f6c62`</sub>
+- **Fix** · `mqtt` — Let a reconnect follow the previous handshake instead of a fixed 15 s  <sub>2026-11-11 · `cfcda2be`</sub>
+- **Docs** · `mqtt` — Troubleshoot slots that drop on a weak WiFi uplink  <sub>2026-11-11 · `a988a14a`</sub>
+- **CI** — Skip observer firmware builds for crash-collector-only changes  <sub>2026-11-11 · `879c331f`</sub>
+- **Change** — Stop rewriting collector state for routine statuses  <sub>2026-11-11 · `8ed7666a`</sub>
+- **Fix** · `wifi` — Report link-up as soon as the station connects  <sub>2026-11-11 · `fd5f4227`</sub>
+- **Fix** · `wifi` — Join the strongest AP when several share the SSID  <sub>2026-11-11 · `46a2f658`</sub>
+- **Fix** · `mqtt` — Raise the network timeout to 3.5 s so a resent SYN can land  <sub>2026-11-11 · `8baf2ffe`</sub>
+- **Change** — Batch collector snapshots and flush on clean shutdown  <sub>2026-11-11 · `691424a1`</sub>
+- **Change** — Make crash collection boot-aware and durable  <sub>2026-11-11 · `3bc10793`</sub>
+- **Fix** · `ota` — Keep the 409 for an upload rejected as a conflict  <sub>2026-11-11 · `87aa9bc2`</sub>
+- **Fix** · `ota` — Run the check worker on core 0 so its stack is reclaimed  <sub>2026-11-11 · `90d1ae92`</sub>
+- **Fix** · `sensor` — Run the deferred OTA restart from the sensor loop  <sub>2026-11-11 · `622e123f`</sub>
+- **New** — Add an MQTT crash-report collector for observer status topics  <sub>2026-11-11 · `2b6f6372`</sub>
+- **Change** — Keep the link check ahead of ota check  <sub>2026-11-11 · `9c3f35e3`</sub>
+- **Fix** · `ota` — Send the upload reply before restarting  <sub>2026-11-11 · `9301174a`</sub>
+- **Build** — Cap the AsyncTCP task stack on non-PSRAM observers  <sub>2026-11-11 · `dedb33bd`</sub>
+- **Change** — Run ota check off the loop task  <sub>2026-11-11 · `159e1151`</sub>
+- **Change** — Make MQTT self-heal opt-in  <sub>2026-11-11 · `a2534d8b`</sub>
+- **Fix** · `mqtt` — Lock the NTP diagnostic snapshot copy  <sub>2026-11-10 · `96a5b0ab`</sub>
+- **Fix** · `mqtt` — Fit a max-width crash field in status JSON  <sub>2026-11-10 · `90a1a144`</sub>
+- **Change** — Settle late MQTT stop acknowledgments before returning  <sub>2026-11-10 · `a38f0b7b`</sub>
+- **Fix** · `mqtt` — Retry a missed publish scratch allocation  <sub>2026-11-10 · `b716d33f`</sub>
+- **Change** — Limit all-slots-down recovery to one reboot per outage  <sub>2026-11-10 · `f68249de`</sub>
+- **Change** — Abort incomplete updates after pull OTA failures  <sub>2026-11-10 · `72c0b8e1`</sub>
+- **Change** — Abort abandoned manual OTA uploads on disconnect  <sub>2026-11-10 · `28fbe6c6`</sub>
+- **Change** — Defer self-heal during pending OTA and config saves  <sub>2026-11-10 · `7bc86519`</sub>
+- **CI** — Run build script tests and native_jwt_helper env  <sub>2026-11-10 · `eb11fef0`</sub>
+- **Docs** — Document mqtt.stacks and crash report commands  <sub>2026-11-10 · `7751ee82`</sub>
+- **Docs** — Add self-heal, crash report and diagnostics to release notes  <sub>2026-11-10 · `bd9d3fc6`</sub>
+- **Docs** — Describe reduced TLS release builds and V3 measurements  <sub>2026-11-10 · `fda23612`</sub>
+- **Change** — Log the reduced TLS outbound record size  <sub>2026-11-10 · `c7a99b51`</sub>
+- **Build** — Enable automatic reduced TLS for observer releases  <sub>2026-11-10 · `6c7df5a7`</sub>
+- **Build** — Pin and cache reduced TLS release archives  <sub>2026-11-10 · `86ecda65`</sub>
+- **Build** — Select reduced TLS for non-PSRAM observers  <sub>2026-11-10 · `75610dfc`</sub>
+- **Change** — Clear the self-heal counter while the bridge is deliberately off  <sub>2026-11-10 · `93d17b92`</sub>
+- **Change** — Sample connected slots atomically and bound the reachability probe  <sub>2026-11-10 · `e267254c`</sub>
+- **Change** — Confirm self-heal reboots and respect OTA and bridge restarts  <sub>2026-11-10 · `51e00160`</sub>
+- **Change** — Drop pending self-heal alerts when disabled or updating  <sub>2026-11-10 · `9f2f2560`</sub>
+- **Change** — Report the last self-heal cause and count in status  <sub>2026-11-10 · `2a7b2fdb`</sub>
+- **New** — Add set/get mqtt.selfheal  <sub>2026-11-10 · `5c9085af`</sub>
+- **Change** — Drive the MQTT self-heal policy from the bridge control poll  <sub>2026-11-10 · `baefed3a`</sub>
+- **Change** — Track NTP reachability evidence and expose self-heal state  <sub>2026-11-10 · `6f8f592a`</sub>
+- **Change** — Gate the self-heal all-slots-down cause on reachability  <sub>2026-11-10 · `0f642534`</sub>
+- **Change** — Run dns_gethostbyname on the lwIP thread  <sub>2026-11-10 · `613f802e`</sub>
+- **Change** — Capture bridge state for OTA after the outbound drain  <sub>2026-11-10 · `d66ef8a3`</sub>
+- **Change** — Arm the reconnect guard from the reconfigure's outcome  <sub>2026-11-10 · `8572c987`</sub>
+- **Change** — Report the last panic from the flash core dump  <sub>2026-11-10 · `a54ac399`</sub>
+- **Change** — Move bridge lifecycle sequencing out of MyMesh  <sub>2026-11-10 · `b9caad29`</sub>
+- **Change** — Hold first slot setups while the network link is down  <sub>2026-11-10 · `fdf78b3e`</sub>
+- **Change** — Format a crash record for the CLI and status payload  <sub>2026-11-10 · `2820b900`</sub>
+- **New** — Add ObserverBridgeControl for bridge lifecycle sequencing  <sub>2026-11-10 · `330bbd1b`</sub>
+- **Change** — Let a first slot setup follow the previous one's handshake  <sub>2026-11-10 · `494931ff`</sub>
+- **Change** — Apply one slot reconfigure per pass under the reconnect guard  <sub>2026-11-10 · `7458d6ad`</sub>
+- **Change** — Start initial MQTT slots through the guarded deferred path  <sub>2026-11-10 · `12e67100`</sub>
+- **Change** — Keep the JWT self-check off the mint buffers' stack  <sub>2026-11-10 · `7385cdf3`</sub>
+- **Change** — Keep the last NTP diagnostic when a probe is interrupted  <sub>2026-11-10 · `984b294e`</sub>
+- **Change** — Drop the stack fallback buffers on the MQTT task  <sub>2026-11-10 · `33f78746`</sub>
+- **Build** — Pin AsyncTCP to the resolved 3.5.0  <sub>2026-11-10 · `2aabb89f`</sub>
+- **Change** — Make the NTP diagnostic non-blocking  <sub>2026-11-10 · `088a7766`</sub>
+- **Change** — Report reset reason, minimum heap and stack headroom  <sub>2026-11-10 · `f478ec64`</sub>
+- **Change** — Use a small task stack for the manifest check  <sub>2026-11-10 · `03d43acc`</sub>
+- **Change** — Move manifest OTA out of ESP32Board.cpp  <sub>2026-11-10 · `cda9f867`</sub>
+- **Change** — Settle after a clean MQTT stop inside MQTTBridge::end()  <sub>2026-11-10 · `c6a43bb4`</sub>
+- **Change** — Install the mbedTLS allocator once per boot  <sub>2026-11-10 · `6d1e7bec`</sub>
+- **New** — Add self-heal reboot policy with host tests  <sub>2026-11-10 · `a8c82485`</sub>
+- **Change** — Shrink repeater history on non-PSRAM boards  <sub>2026-11-10 · `2da7bb4a`</sub>
+- **Fix** — Realign files left behind by an old upstream-merge revert  <sub>2026-11-10 · `f19e2b79`</sub>
+- ⬆ **Upstream sync** — Synced with upstream MeshCore dev  <sub>2026-11-10 · `b6b624ad`</sub>
+- **CI** — Skip observer builds for test-only changes  <sub>2026-11-08 · `1cdafda7`</sub>
+- **Fix** · `mqtt` — Rename meshcore-analyzer preset to meshcore-analyzer-eu  <sub>2026-11-08 · `a27e686d`</sub>
+- **Fix** · `mqtt` — Invalidate link retry when a connect races the link-up pass  <sub>2026-11-08 · `461c9a06`</sub>
+- **Fix** · `mqtt` — Apply breaker interval only after save; bound parse; clear stale link retry  <sub>2026-11-08 · `09904339`</sub>
+- **New** · `mqtt` — Configurable breaker probe interval; link-recovery retry always attempts  <sub>2026-11-08 · `1611a26f`</sub>
+- **New** · `mqtt` — Add meshcore-analyzer broker preset  <sub>2026-11-07 · `95e61317`</sub>
+- **New** · `mqtt` — Opt meshat.se, rflab and virginiamesh into auto neighbors  <sub>2026-11-07 · `bad8abf6`</sub>
+- **New** · `mqtt` — Add virginiamesh broker preset  <sub>2026-11-07 · `334e5108`</sub>
+- ⬆ **Upstream sync** — Synced with upstream MeshCore dev  <sub>2026-11-06 · `322cd638`</sub>
+- **New** · `mqtt` — Per-slot neighbors override (mqttN.neighbors auto|on|off)  <sub>2026-11-04 · `fd3306c7`</sub>
+- **New** · `mqtt` — Opt cascadiamesh, chimesh and meshmapper into auto neighbors  <sub>2026-11-04 · `a2372240`</sub>
+- **Fix** · `mqtt` — Keep explicit neighbors off across rollback; review fixes  <sub>2026-11-04 · `30d56837`</sub>
+- **New** · `mqtt` — Per-preset automatic neighbors publishing  <sub>2026-11-04 · `c5d087b0`</sub>
+- **New** · `mqtt` — Add comchan broker preset  <sub>2026-11-04 · `5c5a2235`</sub>
 - **New** — Support switching Observer firmware to and from poll  <sub>2026-11-28 · `6fe70a5c`</sub>
 - **Fix** · `ota` — Raise HTTPUpdate timeout to 30 s  <sub>2026-11-08 · `80563704`</sub>
 - **CI** — Skip observer builds for test-only changes  <sub>2026-11-08 · `303c21ce`</sub>
@@ -19,6 +129,17 @@ upstream MeshCore `dev` branch, which generally pulls in a new MeshCore software
 
 ### October 2026
 
+- **New** · `mqtt` — Add sacmesh broker preset  <sub>2026-10-24 · `5c5c8329`</sub>
+- **Fix** · `wifi` — Keep the TX power cap in effect across reconnects and APs  <sub>2026-10-22 · `405a7d52`</sub>
+- **New** · `wifi` — Runtime WiFi TX power control (wifi.txpower)  <sub>2026-10-22 · `45cf7eb7`</sub>
+- **Docs** — Update firmware notes for v1.18.0  <sub>2026-10-20 · `7b743985`</sub>
+- **Fix** · `mqtt` — Build slot topics from a worker-owned IATA copy  <sub>2026-10-20 · `01432e4d`</sub>
+- **Docs** — Refresh observer docs and document ota commands  <sub>2026-10-18 · `f339beb2`</sub>
+- **New** · `repeater` — Set ADC multiplier during MyMesh initialization  <sub>2026-10-18 · `480c540b`</sub>
+- **Change** · `gitignore` — Add impeccable.json to .gitignore  <sub>2026-10-14 · `10612f7d`</sub>
+- **Fix** · `rak3401` — Sleep onboard SX1262 before boot voltage check  <sub>2026-10-16 · `d58042d8`</sub>
+- **New** · `rak3401` — Auto-sleep optional onboard SX1262  <sub>2026-10-16 · `de5d6697`</sub>
+- **Docs** — Firmware notes mention ota branch channel switching  <sub>2026-10-03 · `a0eaa624`</sub>
 - **New** · `mqtt` — Add sacmesh broker preset  <sub>2026-10-24 · `e11a45e7`</sub>
 - **Docs** — Update firmware notes for v1.18.0  <sub>2026-10-20 · `7a855310`</sub>
 - **Docs** — Firmware notes mention ota branch channel switching  <sub>2026-10-03 · `ff508d54`</sub>
@@ -44,6 +165,14 @@ upstream MeshCore `dev` branch, which generally pulls in a new MeshCore software
 
 ### September 2026
 
+- **Change** — Reapply runtime RX boosted gain on SX126x AGC reset  <sub>2026-09-23 · `a94f510f`</sub>
+- **Change** — Default AGC reset interval to 32 s  <sub>2026-09-23 · `f4f394c0`</sub>
+- **Change** — Answer FEM requests strictly in arrival order  <sub>2026-09-23 · `dc539d2d`</sub>
+- **Change** — Reach FEM gain through the board's radio.fem CLI commands  <sub>2026-09-23 · `720f0f15`</sub>
+- **New** — Add radio chip boosted RX gain control  <sub>2026-09-23 · `c387fc22`</sub>
+- **Change** — Keep FEM replies ordered and deliverable; drop Wio FEM control  <sub>2026-09-23 · `9235d761`</sub>
+- **Change** — Only set USB TX buffer size on HWCDC builds  <sub>2026-09-23 · `5a6027d3`</sub>
+- **New** — Add AGC reset interval and FEM gain control (protocol v2)  <sub>2026-09-23 · `5527a26f`</sub>
 - **Fix** · `mqtt` — Exclude unready slots from slot health and keep cf monotonic  <sub>2026-09-26 · `7d0a602b`</sub>
 - **Fix** · `mqtt` — Count only failed starts, not rejected reconnects, in cf  <sub>2026-09-26 · `f37445f8`</sub>
 - **Fix** · `mqtt` — Count failed starts and ignore bounced sessions in cf  <sub>2026-09-26 · `6390763c`</sub>
@@ -102,6 +231,8 @@ upstream MeshCore `dev` branch, which generally pulls in a new MeshCore software
 
 ### August 2026
 
+- **New** · `rak3401` — Report onboard SX1262 sleep state via BUSY  <sub>2026-08-17 · `51cbab53`</sub>
+- **New** · `rak3401` — Cold-sleep RAK4631 onboard SX1262 on RAK13302 builds  <sub>2026-08-17 · `61ae0920`</sub>
 - **New** · `mqtt` — Report slot connection health so an outage is visible  <sub>2026-08-08 · `f7ed2f17`</sub>
 - **Docs** — Document display.timeout and display.flip  <sub>2026-08-28 · `7ea615da`</sub>
 - **Change** · `display` — Log the persisted display.flip state at boot  <sub>2026-08-28 · `445eaf83`</sub>
@@ -719,3 +850,4 @@ c39ab639
 5a1a0cd5 3e1b8638 ae9c01f0 1d521613 9bbc4382 0c41f683 0e7a07af 17e68ecc 4b390dfc 28e586f0 b744b42a 95f32695 dbfaefae 6ff49201 e88f7abe ec87ad1a ad65f641 9316f50d 25f26c30 91d9db9c 43b55de2 cbb809b8 ee88192a 622fdb97 baf01a5c 45d8f150 a37ed607 79a0e840 80563704 e633c767
 5a1a0cd5 3e1b8638 ae9c01f0 1d521613 9bbc4382 0c41f683 0e7a07af 17e68ecc 4b390dfc 28e586f0 b744b42a 95f32695 dbfaefae 6ff49201 e88f7abe ec87ad1a ad65f641 9316f50d 25f26c30 91d9db9c 43b55de2 cbb809b8 ee88192a 622fdb97 baf01a5c 45d8f150 a37ed607 79a0e840 e633c767 6fe70a5c
 5a1a0cd5 3e1b8638 ae9c01f0 1d521613 9bbc4382 0c41f683 0e7a07af 17e68ecc 4b390dfc 28e586f0 b744b42a 95f32695 dbfaefae 6ff49201 e88f7abe ec87ad1a ad65f641 9316f50d 25f26c30 91d9db9c 43b55de2 cbb809b8 ee88192a 622fdb97 baf01a5c 45d8f150 a37ed607 79a0e840 e633c767
+5a1a0cd5 3e1b8638 ae9c01f0 1d521613 9bbc4382 0c41f683 0e7a07af 17e68ecc 4b390dfc 28e586f0 b744b42a 95f32695 dbfaefae 6ff49201 e88f7abe ec87ad1a 61ae0920 51cbab53 ad65f641 9316f50d 25f26c30 5527a26f 5a6027d3 9235d761 c387fc22 720f0f15 dc539d2d f4f394c0 a94f510f 91d9db9c 43b55de2 cbb809b8 ee88192a 622fdb97 baf01a5c 45d8f150 a37ed607 a0eaa624 79a0e840 de5d6697 d58042d8 10612f7d 480c540b f339beb2 01432e4d 7b743985 45cf7eb7 405a7d52 5c5c8329 5c5a2235 c5d087b0 30d56837 a2372240 fd3306c7 322cd638 334e5108 bad8abf6 95e61317 1611a26f 09904339 461c9a06 a27e686d 1cdafda7 2b4595c3 e633c767 b6b624ad f19e2b79 2da7bb4a a8c82485 6d1e7bec c6a43bb4 cda9f867 03d43acc f478ec64 088a7766 2aabb89f 33f78746 984b294e 7385cdf3 12e67100 7458d6ad 494931ff 330bbd1b 2820b900 fdf78b3e b9caad29 a54ac399 8572c987 d66ef8a3 eeb8cf7b 9a4418ec 613f802e 0f642534 6f8f592a baefed3a 5c9085af 2a7b2fdb 9f2f2560 51e00160 e267254c 93d17b92 76aacb73 6d6889e3 75610dfc 86ecda65 6c7df5a7 c7a99b51 fda23612 48dfdbed bd9d3fc6 7751ee82 eb11fef0 7bc86519 28fbe6c6 72c0b8e1 f68249de b716d33f a38f0b7b 90a1a144 96a5b0ab b3cc7570 5625d90d 6f18f7ae 225e7ef1 a2534d8b 159e1151 dedb33bd 9301174a 9c3f35e3 42652e16 460c71a0 d48ddde5 2b6f6372 622e123f 42f93252 90d1ae92 87aa9bc2 471f1f7b 3bc10793 691424a1 8baf2ffe 46a2f658 fd5f4227 8ed7666a 48be7632 cc8cdf9b 879c331f a988a14a cfcda2be 2b5f6c62 0aa1ba25 c1e9fa1e fad6d592 38cf17b2 3c65926d 1e76aae9 fbfb35d2 c5a2d0eb 333c3907 0ce7e63d ebf660d4 79a2ef69 10c48556 d68baead 34e658e2 d655c5f1 8d4978d7 481519aa 6b846f10 b2cd78e4 82600edf ad179ac7 98c27953 5920bf9e 50b7dd73 0b1713f8 30b953c0 cec1e6c2 fe197bd1 4d2919de b0e0dff8
