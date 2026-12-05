@@ -11,6 +11,11 @@
       "icon": "forum",
       "title": "Room Server",
       "tooltip": "MQTT Observer Room Server \u2014 hosts chat rooms and uplinks to MQTT brokers"
+    },
+    "companion": {
+      "icon": "smartphone",
+      "title": "Companion",
+      "tooltip": "MQTT Observer Companion \u2014 companion radio for the MeshCore app over WiFi, uplinks to MQTT brokers (beta)"
     }
   },
   "notice": {
@@ -133,6 +138,16 @@
               "flash-update": "^Heltec_v3_room_server_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
+        },
+        {
+          "role": "companion",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^Heltec_v3_companion_observer_mqtt-v.*-merged\\.bin$",
+              "flash-update": "^Heltec_v3_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
         }
       ]
     },
@@ -163,6 +178,16 @@
               "flash-update": "^heltec_v4_room_server_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
+        },
+        {
+          "role": "companion",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^heltec_v4_companion_observer_mqtt-v.*-merged\\.bin$",
+              "flash-update": "^heltec_v4_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
         }
       ]
     },
@@ -191,6 +216,16 @@
             "files": {
               "flash-wipe": "^heltec_v4_expansionkit_room_server_observer_mqtt-v.*-merged\\.bin$",
               "flash-update": "^heltec_v4_expansionkit_room_server_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        },
+        {
+          "role": "companion",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^heltec_v4_expansionkit_companion_observer_mqtt-v.*-merged\\.bin$",
+              "flash-update": "^heltec_v4_expansionkit_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
         }
@@ -955,6 +990,16 @@
             "files": {
               "flash-wipe": "^Xiao_S3_WIO_room_server_observer_mqtt-v.*-merged\\.bin$",
               "flash-update": "^Xiao_S3_WIO_room_server_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        },
+        {
+          "role": "companion",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^Xiao_S3_WIO_companion_observer_mqtt-v.*-merged\\.bin$",
+              "flash-update": "^Xiao_S3_WIO_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
         }

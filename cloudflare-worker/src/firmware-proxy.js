@@ -39,6 +39,7 @@ const VERSION_RE = /-(v\d+\.\d+\.\d+(?:\.\d+)?)(?:-[a-z]+)?-[0-9a-f]{7,8}(?:-mer
 const ROLE_TYPES = [
   ["observer-repeater", "_repeater_"],
   ["observer-room-server", "_room_server_"],
+  ["observer-companion", "_companion_"],
 ];
 
 async function buildReleasesFeed(env) {
