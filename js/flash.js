@@ -77,8 +77,24 @@ async function pulseRts(transport) {
   await transport.setRTS(false);
 }
 
+// Devices may pin a chip and an inclusive revision range (major * 100 + minor):
+// images stamped for one silicon family won't boot on another.
+async function checkChip(loader, chip) {
+  const name = loader.chip.CHIP_NAME;
+  if(chip.name && name !== chip.name) {
+    throw new Error(`This firmware is for ${chip.name}, but the connected chip is ${name}. Nothing was written.`);
+  }
+  if(chip.minRevision == null && chip.maxRevision == null) return;
+  const major = await loader.chip.getMajorChipVersion(loader);
+  const minor = await loader.chip.getMinorChipVersion(loader);
+  const revision = major * 100 + minor;
+  if(revision < (chip.minRevision ?? 0) || revision > (chip.maxRevision ?? Infinity)) {
+    throw new Error(`The connected ${name} is revision v${major}.${minor}, which this firmware doesn't support. Pick the entry for your chip revision. Nothing was written.`);
+  }
+}
+
 // onLoader receives the ESPLoader as soon as it exists, so the caller can release the port later
-export async function flashEsp32(port, data, { address, eraseAll, terminal, onProgress, onLoader }) {
+export async function flashEsp32(port, data, { address, eraseAll, terminal, onProgress, onLoader, chip }) {
   const transport = new Transport(port, true);
   const options = {
     transport,
@@ -106,6 +122,16 @@ export async function flashEsp32(port, data, { address, eraseAll, terminal, onPr
   catch(e) {
     console.error(e);
     throw new Error(`Failed to initialize. Did you place the device into firmware download mode? Detail: ${e}`);
+  }
+
+  if(chip) {
+    try {
+      await checkChip(loader, chip);
+    }
+    catch(e) {
+      await transport.disconnect();
+      throw e;
+    }
   }
 
   try {

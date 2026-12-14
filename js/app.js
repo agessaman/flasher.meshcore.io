@@ -327,6 +327,7 @@ export function createSetup(config) {
             terminal: log,
             onProgress,
             onLoader: (loader) => { flashing.instance = loader },
+            chip: selected.device?.chip,
           });
         }
         else {
