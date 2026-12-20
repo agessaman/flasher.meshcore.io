@@ -627,3 +627,160 @@ details.header-menu > .header-menu-panel i {
   background: var(--surface-container-low);
   border-top: 1px solid var(--outline-variant);
 }
+/* Keep / Erase choice and migration review */
+#app .data-choice {
+  border: 0;
+  margin: 1rem 0 0;
+  padding: 0 1rem;
+  min-inline-size: 0;
+}
+#app .data-choice legend {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--on-surface-variant);
+  margin-block-end: 0.5rem;
+  padding: 0;
+}
+#app .data-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.5rem;
+}
+#app .data-option {
+  position: relative;
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--outline-variant);
+  border-radius: 0.75rem;
+  background: var(--surface-container-low);
+  cursor: pointer;
+  transition: border-color 0.15s ease-out, background-color 0.15s ease-out;
+}
+#app .data-option:hover {
+  border-color: var(--outline);
+}
+#app .data-option input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+#app .data-option:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+#app .data-option:has(input:checked) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--surface-container-low));
+}
+#app .data-option.danger:has(input:checked) {
+  border-color: var(--error);
+  background: color-mix(in srgb, var(--error) 10%, var(--surface-container-low));
+}
+#app .data-option-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+#app .data-option-title i {
+  font-size: 1.25rem;
+  color: var(--on-surface-variant);
+}
+#app .data-option:has(input:checked) .data-option-title i {
+  color: var(--primary);
+}
+#app .data-option.danger:has(input:checked) .data-option-title i {
+  color: var(--error);
+}
+#app .data-option-text {
+  font-size: 0.875rem;
+  color: var(--on-surface-variant);
+  line-height: 1.4;
+}
+#app fieldset:disabled .data-option {
+  opacity: 0.6;
+  cursor: default;
+}
+#app .data-stock {
+  margin-block-start: 0.75rem;
+}
+#app .data-note {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0.75rem 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.5rem;
+  line-height: 1.45;
+}
+#app .data-note > i {
+  flex: none;
+  font-size: 1.25rem;
+}
+#app .data-note p {
+  margin: 0;
+}
+#app .data-note p + p {
+  margin-block-start: 0.25rem;
+}
+#app .data-note.danger {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+}
+#app .data-note.danger strong {
+  color: inherit;
+}
+#app .data-note.warn {
+  background: var(--surface-container-high);
+}
+#app .data-note.warn > i {
+  color: #ffcc80;
+}
+#app .data-note code {
+  font-size: 0.875em;
+}
+#app .backup-box {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--outline-variant);
+  border-radius: 0.75rem;
+}
+#app .backup-box > i {
+  flex: none;
+  color: var(--primary);
+}
+#app .backup-box p {
+  margin: 0.125rem 0 0;
+  font-size: 0.875rem;
+  color: var(--on-surface-variant);
+}
+#app .backup-box > .button {
+  flex: none;
+  margin: 0;
+}
+#app a.button,
+#app a.button span {
+  text-decoration: none;
+}
+@media screen and (width <= 540px) {
+  #app .backup-box {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: start;
+  }
+  #app .backup-box > .button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+#app .data-hint {
+  font-size: 0.875rem;
+  color: var(--on-surface-variant);
+  margin-block-end: 0;
+}

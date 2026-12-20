@@ -13,7 +13,7 @@
        changes, so a freshly served index.html can't pair with a stale copy
        cached by the CDN/browser (GitHub Pages + Cloudflare cache assets for
        hours). -->
-  <link href="/css/flasher.css?v=20260930a" rel="stylesheet">
+  <link href="/css/flasher.css?v=20261220a" rel="stylesheet">
   <script type="module" src="/flasher.js?v=20261219e"></script>
 </head>
 
@@ -128,28 +128,36 @@
           <h6 v-else-if="migration.warning">Check device storage</h6>
           <h6 v-else>Storage layout change</h6>
           <p v-if="migration.resume">An earlier update stopped before verification. Resume to restore your data and install the firmware saved with this backup. Your new selection won't be used.</p>
-          <p v-else-if="migration.warning" role="alert">
-            Storage looks empty or damaged. Continuing may lose your identity and settings.
-            <span v-if="migration.appOnly">Erasing requires a merged image.</span>
+          <p v-else-if="migration.warning" class="data-note danger" role="alert">
+            <i>warning</i>
+            <span>Storage looks empty or damaged. Continuing may lose your identity and settings.
+              <template v-if="migration.appOnly">Erasing requires a merged image.</template></span>
           </p>
-          <p v-else-if="migration.reason"><strong>Can't keep your data.</strong> {{ migration.reason }} Nothing was written.</p>
-          <p v-else>
-            You can keep your identity and preferences.
-            The device will rebuild its advert cache.
-            This browser saves the backup and firmware until the update verifies.
+          <p v-else-if="migration.reason" class="data-note danger" role="alert">
+            <i>block</i>
+            <span><strong>Can't keep your data.</strong> {{ migration.reason }} Nothing was written.</span>
           </p>
-          <p v-for="name in migration.damaged" :key="name" role="alert">
-            <strong>{{ name }} is damaged and will not be kept.</strong>{{ ' ' }}
-            <span v-if="name === '/contacts3' && !migration.reason">Your radio will start with an empty contact list.</span>
-          </p>
-          <template v-if="migration.url">
-            <p>Save a backup before flashing. It contains your node's <strong>private key</strong> and passwords. Keep it private.</p>
-            <a :href="migration.url" download="meshcore-partitions-spiffs.bin">Download raw backup</a>
-          </template>
-          <p>Keep the device connected until flashing finishes.</p>
+          <p v-else>Your identity, passwords, and settings move to the new layout. The device rebuilds its advert cache on its own.</p>
+          <div class="data-note warn" v-if="migration.damaged?.length && !migration.reason" role="alert">
+            <i>report</i>
+            <div>
+              <p v-for="name in migration.damaged" :key="name">
+                <code>{{ name }}</code> is damaged and won't be kept.<template v-if="name === '/contacts3'"> Your radio will start with an empty contact list.</template>
+              </p>
+            </div>
+          </div>
+          <div class="backup-box" v-if="migration.url">
+            <i>key</i>
+            <div class="max">
+              <strong>Save a backup first</strong>
+              <p>It contains your node's private key and passwords. Keep it private. This browser also keeps a copy until the update verifies.</p>
+            </div>
+            <a class="button border small-round" :href="migration.url" download="meshcore-partitions-spiffs.bin"><i>download</i><span>Backup</span></a>
+          </div>
+          <p class="data-hint" v-if="!migration.reason">Keep the device connected until flashing finishes.</p>
           <nav class="small-margin wrap">
             <button v-if="migration.resume" @click="migration.choose('resume')">Resume migration</button>
-            <button v-else-if="migration.warning" @click="migration.choose('continue')">Continue anyway</button>
+            <button v-else-if="migration.warning" class="border" @click="migration.choose('continue')">Continue anyway</button>
             <button v-else-if="!migration.reason" @click="migration.choose('keep')">Keep my data</button>
             <button v-if="!migration.resume && !migration.appOnly" class="border" @click="migration.choose('erase')">Erase device</button>
             <button class="transparent" @click="migration.choose('cancel')">Cancel</button>
@@ -186,8 +194,10 @@
           <nav>
             <progress :value="flashing.percent" max="100"></progress>
           </nav>
+          <nav v-if="flashing.backupUrl">
+            <a class="button border small-round" :href="flashing.backupUrl" download="meshcore-partitions-spiffs.bin"><i>download</i><span>Download backup</span></a>
+          </nav>
         </article>
-        <a v-if="flashing.backupUrl && !migration" :href="flashing.backupUrl" download="meshcore-partitions-spiffs.bin">Download raw backup</a>
       </div>
       <div v-else-if="selected.firmware">
         <header>
@@ -227,27 +237,28 @@
             </div>
           </nav>
         </header>
-        <ul class="list border" v-if="selected.device.type === 'esp32'">
-          <li>
-            <label class="radio">
-              <input type="radio" name="storage" v-model="selected.wipe" :value="false" :disabled="flashing.active">
-              <span>Keep my data</span>
+        <fieldset class="data-choice" v-if="selected.device.type === 'esp32'" :disabled="flashing.active">
+          <legend>Device data</legend>
+          <div class="data-options">
+            <label class="data-option">
+              <input type="radio" name="storage" v-model="selected.wipe" :value="false">
+              <span class="data-option-title"><i>verified_user</i>Keep my data</span>
+              <span class="data-option-text">Update the firmware and keep your identity, passwords, and settings.</span>
             </label>
-          </li>
-          <li>
-            <label class="radio">
-              <input type="radio" name="storage" v-model="selected.wipe" :value="true" :disabled="flashing.active">
-              <span>Erase device</span>
+            <label class="data-option danger">
+              <input type="radio" name="storage" v-model="selected.wipe" :value="true">
+              <span class="data-option-title"><i>delete_forever</i>Erase device</span>
+              <span class="data-option-text">Start fresh. Use for a new device or one that won't boot.</span>
             </label>
-          </li>
-          <li v-if="selected.wipe">This deletes your identity, passwords, and all other data.</li>
-          <li v-else-if="currentVersion?.merged">
-            <label class="checkbox">
-              <input type="checkbox" v-model="selected.stock" :disabled="flashing.active">
-              <span>Stock MeshCore (skip MQTT settings)</span>
-            </label>
-          </li>
-        </ul>
+          </div>
+          <p class="data-note danger" v-if="selected.wipe" role="alert">
+            <i>warning</i><span>Erasing deletes your identity, passwords, and all other data.</span>
+          </p>
+          <label class="checkbox data-stock" v-else-if="currentVersion?.merged">
+            <input type="checkbox" v-model="selected.stock">
+            <span>This is stock MeshCore firmware</span>
+          </label>
+        </fieldset>
         <template v-if="selected.device.type === 'nrf52'">
           <div class="small-space"></div>
           <nav class="small-margin wrap">
