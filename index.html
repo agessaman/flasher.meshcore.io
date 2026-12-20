@@ -132,7 +132,7 @@
             <span v-if="migration.stock">Stock MeshCore skips MQTT settings.</span>
           </p>
           <p v-for="name in migration.damaged" :key="name" role="alert">
-            <strong>{{ name }} is damaged and will not be kept.</strong>
+            <strong>{{ name }} is damaged and will not be kept.</strong>{{ ' ' }}
             <span v-if="name === '/contacts3' && !migration.reason">Your radio will start with an empty contact list.</span>
           </p>
           <template v-if="migration.url">
