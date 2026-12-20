@@ -1,5 +1,6 @@
 // node scripts/test-repartition.mjs
 import assert from 'node:assert/strict';
+import { resolveObjectURL } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -104,7 +105,8 @@ for(const name of ['/com_prefs', '/node_prefs', '/new_prefs']) {
   assert.match(rebuildStorage(raw, companion.size).reason, /preferences/);
 }
 
-const chip = { BOOTLOADER_FLASH_OFFSET: 0, IMAGE_CHIP_ID: 9 };
+const mac = 'a1:b2:c3:d4:e5:f6';
+const chip = { BOOTLOADER_FLASH_OFFSET: 0, IMAGE_CHIP_ID: 9, readMac: async () => mac };
 function espImage(size = 0x2000) {
   const bytes = Buffer.alloc(size, 0x86);
   bytes.fill(0, 0, 32);
@@ -133,13 +135,14 @@ async function run(from, to, options = {}) {
   const events = [];
   const progress = [];
   const loader = {
-    chip,
+    chip: { ...chip, readMac: async () => options.mac ?? mac },
     getFlashSize: async () => 16384,
     async changeBaud() {
       assert.equal(this.baudrate, 921600);
       events.push('baud');
     },
     async readFlash(offset, size, update) {
+      if(options.noRead) assert.fail('unexpected flash read');
       events.push(offset);
       const start = offset - from.offset;
       const data = offset === 0x8000 ? before : raw.subarray(start, start + size);
@@ -151,33 +154,46 @@ async function run(from, to, options = {}) {
     },
     transport: { async *read() { yield this.hash; } },
     async writeFlash(opts) {
+      if(options.noWrite) assert.fail('unexpected flash write');
       events.push('write');
       this.writes = opts.fileArray.map(({ address, data }, i) => {
         const bytes = Buffer.from(data, 'latin1');
         assert.equal(opts.calculateMD5Hash(data), digest(bytes).toString('hex'));
         opts.reportProgress(i, 0, 1);
         opts.reportProgress(i, 1, 1);
+        options.verifyWrite?.(address, bytes);
         return { address, bytes };
       });
       this.erase = opts.eraseAll;
     },
   };
   const written = await writeEsp32(loader, image, {
-    eraseAll: false, paired: true, address: 0, ...options,
+    eraseAll: false, paired: true, address: 0, migrations: new Map(), ...options,
     onProgress: n => progress.push(n),
-    async review({ backup, reason, damaged }) {
+    async review({ backup, reason, damaged, warning, resume, appOnly }) {
       events.push('review');
       assert.equal(loader.writes, undefined);
       assert.deepEqual(damaged, options.damaged ?? []);
-      const text = visibleText(renderReview({ migration: { reason, damaged, url: backup && 'blob:mock' } }, []));
-      assert.equal(text.includes('Keep my data'), !reason);
+      const text = visibleText(renderReview({ migration: { reason, warning, resume, appOnly, damaged, url: backup && 'blob:mock' } }, []));
+      assert.equal(text.includes('Keep my data'), !reason && !resume && !warning);
+      if(warning) {
+        assert.match(text, /empty or damaged/);
+        assert.match(text, /Continue anyway/);
+        assert.equal(text.includes('Erase device'), !appOnly);
+        assert.match(text, /Cancel/);
+      }
+      if(resume) {
+        assert.match(text, /Resume interrupted migration/);
+        assert.match(text, /Resume migration/);
+        assert.doesNotMatch(text, /Erase device/);
+      }
       assert.equal(text.includes('Download raw backup'), !!backup);
       for(const name of damaged) assert.ok(text.includes(name + ' is damaged and will not be kept.'));
       if(!reason && damaged.includes('/contacts3')) assert.match(text, /empty contact list/);
       if(options.reason) assert.match(reason, options.reason);
       else assert.equal(reason, undefined);
-      if(options.noBackup) assert.equal(backup, undefined);
-      else assert.deepEqual(Buffer.from(await backup.arrayBuffer()), Buffer.concat([before, raw]));
+      if(options.noBackup || warning) assert.equal(backup, undefined);
+      else assert.deepEqual(Buffer.from(await backup.arrayBuffer()), options.expectedBackup ?? Buffer.concat([before, raw]));
       return options.action ?? 'keep';
     },
   });
@@ -210,15 +226,62 @@ for(const [from, to, isStock] of [
 }
 
 const update = await run(min, min);
-assert.deepEqual(update.events, [0x8000, 'write']);
+assert.deepEqual(update.events, [0x8000, min.offset, 'write']);
 assert.deepEqual(update.writes.map(w => w.address), [0x10000, 0xe000]);
 assert.deepEqual((await run(min, min, { paired: false, padded: true })).writes.map(w => w.address), [0x10000, 0xe000, 0, 0x8000]);
-assert.deepEqual((await run(min, stock, { address: 0x10000 })).events, [0x8000, 'write']);
+assert.deepEqual((await run(min, stock, { address: 0x10000 })).events, [0x8000, min.offset, 'write']);
 assert.deepEqual((await run(min, stock, { eraseAll: true })).events, ['write']);
 const erased = await run(min, stock, { action: 'erase' });
 assert.equal(erased.erase, true);
 assert.deepEqual(erased.writes, [{ address: 0, bytes: merged(stock) }]);
 assert.equal((await run(min, stock, { action: 'cancel' })).writes, undefined);
+
+for(const path of [{}, { paired: false }, { address: 0x10000 }]) {
+  const raw = new Uint8Array(min.size).fill(0xff);
+  const cancel = await run(min, min, { ...path, raw, action: 'cancel' });
+  assert.deepEqual(cancel.events, [0x8000, min.offset, 'review']);
+  assert.equal((await run(min, min, { ...path, raw, action: 'keep' })).writes, undefined);
+  assert.equal((await run(min, min, { ...path, raw, action: 'continue' })).erase, false);
+  if(path.address) await assert.rejects(run(min, min, { ...path, raw, action: 'erase' }), /merged image/);
+  else assert.equal((await run(min, min, { ...path, raw, action: 'erase' })).erase, true);
+}
+
+const expectedBackup = Buffer.concat([table(min), writeSpiffs(files, min.size)]);
+const originalPlan = (await run(min, companion)).writes;
+for(const failed of originalPlan) {
+  const migrations = new Map();
+  await assert.rejects(run(min, companion, {
+    migrations,
+    verifyWrite(address) {
+      assert.ok(migrations.has(mac));
+      if(address === failed.address) throw new Error('interrupted');
+    },
+  }), /interrupted/);
+  const saved = structuredClone(migrations.get(mac));
+  assert.deepEqual(Buffer.from(saved.backup), expectedBackup);
+  assert.deepEqual(Buffer.from(saved.table), table(companion));
+  assert.equal(saved.offset, companion.offset);
+  assert.equal(saved.size, companion.size);
+  assert.deepEqual(Buffer.from(saved.rebuilt), originalPlan.at(-2).bytes);
+  const restarted = new Map([[mac, saved]]);
+  const other = await run(min, min, { migrations: restarted, mac: '01:23:45:67:89:ab' });
+  assert.deepEqual(other.events, update.events);
+  const retry = { migrations: restarted, expectedBackup, noRead: true };
+  const canceled = await run(companion, companion, { ...retry, action: 'cancel' });
+  assert.deepEqual(canceled.events, ['review']);
+  assert.ok(restarted.has(mac));
+  const resumed = await run(companion, stock, {
+    ...retry, address: 0x10000, eraseAll: true, action: 'resume',
+    verifyWrite() { assert.ok(restarted.has(mac)); },
+  });
+  assert.deepEqual(resumed.events, ['review', 'write']);
+  assert.deepEqual(resumed.writes, originalPlan);
+  assert.equal(resumed.erase, false);
+  assert.equal(restarted.size, 0);
+}
+await assert.rejects(run(min, companion, {
+  migrations: { get() {}, async set() { throw new Error('quota exceeded'); } }, noWrite: true,
+}), /quota exceeded/);
 
 const gaps = {
   ...min, slot: 0x170000, nvsSize: 0x3000, ota: 0xc000,
@@ -345,7 +408,7 @@ loader.flashMd5sum = async (offset, length) => {
   verified.push(offset);
   return digest(flash.subarray(offset, offset + length)).toString('hex');
 };
-const opts = { address: 0, eraseAll: false, review: async () => 'keep', onProgress() {} };
+const opts = { address: 0, eraseAll: false, migrations: new Map(), review: async () => 'keep', onProgress() {} };
 assert.ok(await writeEsp32(loader, merged(companion), opts));
 assert.equal(frames.length, 0);
 assert.deepEqual(verified, [0x10000, 0xe000, 0, companion.offset, 0x8000]);
@@ -441,3 +504,28 @@ for(const wipe of [false, true]) {
 }
 assert.deepEqual(choices, [false, true]);
 console.log('ok: flash selection is locked across download and device access');
+
+let backupUrl;
+globalThis.fetch = async () => new Response(merged(companion));
+globalThis.mockFlash = async (port, data, options) => {
+  const resume = !!backupUrl;
+  const choice = options.review({ mac, resume, backup: new Blob([expectedBackup]), damaged: [] });
+  const review = ui.migration.value;
+  if(resume) assert.equal(review.url, backupUrl);
+  backupUrl = review.url;
+  review.choose(resume ? 'resume' : 'keep');
+  assert.equal(await choice, resume ? 'resume' : 'keep');
+  assert.equal(ui.flashing.backupUrl, backupUrl);
+  if(!resume) throw new Error('write interrupted');
+  options.onVerified(mac);
+  return true;
+};
+await ui.flashDevice();
+assert.equal(ui.flashing.error, 'write interrupted');
+assert.deepEqual(Buffer.from(await resolveObjectURL(backupUrl).arrayBuffer()), expectedBackup);
+await ui.retry();
+await ui.flashDevice();
+assert.equal(ui.flashing.error, '');
+assert.equal(ui.flashing.backupUrl, '');
+assert.equal(resolveObjectURL(backupUrl), undefined);
+console.log('ok: backup link survives an interrupted write until verification');

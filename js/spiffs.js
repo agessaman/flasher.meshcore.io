@@ -28,6 +28,12 @@ function magic(count, block) {
   return (0x20140529 ^ PAGE ^ (count - block)) & 0xffff;
 }
 
+export function hasSpiffsMagic(firstBlock, size) {
+  if(firstBlock.length !== BLOCK || size < 3 * BLOCK || size % BLOCK) return false;
+  const view = new DataView(firstBlock.buffer, firstBlock.byteOffset, BLOCK);
+  return view.getUint16(PAGE - 4, true) === magic(size / BLOCK, 0);
+}
+
 export function spiffsUsage(files, size) {
   // Reserve two whole blocks for SPIFFS garbage collection.
   const capacity = (blocks(size) - 2) * (PAGES - 1);

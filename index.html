@@ -124,12 +124,20 @@
           </nav>
         </article>
         <article v-else-if="migration">
-          <h6>Storage layout change</h6>
-          <p v-if="migration.reason"><strong>Can't keep your data.</strong> {{ migration.reason }} Nothing was written.</p>
+          <h6 v-if="migration.resume">Resume interrupted migration</h6>
+          <h6 v-else-if="migration.warning">Check device storage</h6>
+          <h6 v-else>Storage layout change</h6>
+          <p v-if="migration.resume">An earlier update stopped before verification. Resume to restore your data and install the firmware saved with this backup. Your new selection won't be used.</p>
+          <p v-else-if="migration.warning" role="alert">
+            Storage looks empty or damaged. Continuing may lose your identity and settings.
+            <span v-if="migration.appOnly">Erasing requires a merged image.</span>
+          </p>
+          <p v-else-if="migration.reason"><strong>Can't keep your data.</strong> {{ migration.reason }} Nothing was written.</p>
           <p v-else>
             You can keep your identity and preferences.
             The device will rebuild its advert cache.
             <span v-if="migration.stock">Stock MeshCore skips MQTT settings.</span>
+            This browser saves the backup and firmware until the update verifies.
           </p>
           <p v-for="name in migration.damaged" :key="name" role="alert">
             <strong>{{ name }} is damaged and will not be kept.</strong>{{ ' ' }}
@@ -141,8 +149,10 @@
           </template>
           <p>Keep the device connected until flashing finishes.</p>
           <nav class="small-margin wrap">
-            <button v-if="!migration.reason" @click="migration.choose('keep')">Keep my data</button>
-            <button class="border" @click="migration.choose('erase')">Erase device</button>
+            <button v-if="migration.resume" @click="migration.choose('resume')">Resume migration</button>
+            <button v-else-if="migration.warning" @click="migration.choose('continue')">Continue anyway</button>
+            <button v-else-if="!migration.reason" @click="migration.choose('keep')">Keep my data</button>
+            <button v-if="!migration.resume && !migration.appOnly" class="border" @click="migration.choose('erase')">Erase device</button>
             <button class="transparent" @click="migration.choose('cancel')">Cancel</button>
           </nav>
         </article>
@@ -178,6 +188,7 @@
             <progress :value="flashing.percent" max="100"></progress>
           </nav>
         </article>
+        <a v-if="flashing.backupUrl && !migration" :href="flashing.backupUrl" download="meshcore-partitions-spiffs.bin">Download raw backup</a>
       </div>
       <div v-else-if="selected.firmware">
         <header>

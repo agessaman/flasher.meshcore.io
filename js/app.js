@@ -49,6 +49,7 @@ export function createSetup(config) {
       log: '',
       error: '',
       phase: '',
+      backupUrl: '',
       dfuComplete: false,
     });
 
@@ -155,14 +156,26 @@ export function createSetup(config) {
     const close = () => location.reload();
 
     const migration = shallowRef(null);
-    const reviewMigration = ({ backup, reason, stock, damaged }) => new Promise(resolve => {
-      const url = backup && URL.createObjectURL(backup);
+    const backups = new Map();
+    const releaseBackup = mac => {
+      const url = backups.get(mac);
+      if(url) URL.revokeObjectURL(url);
+      backups.delete(mac);
+      flashing.backupUrl = '';
+    };
+    const reviewMigration = ({ mac, backup, ...details }) => new Promise(resolve => {
+      if(backup && (!details.resume || !backups.has(mac))) {
+        releaseBackup(mac);
+        backups.set(mac, URL.createObjectURL(backup));
+      }
+      const url = backup && backups.get(mac);
+      flashing.backupUrl = url;
       migration.value = {
-        url, reason, stock, damaged,
+        url, ...details,
         choose(action) {
           if(action === 'erase' && !confirm('Erase this device? This deletes your identity, passwords, and all other data.')) return;
           migration.value = null;
-          if(url) URL.revokeObjectURL(url);
+          if(action === 'cancel' && !details.resume) releaseBackup(mac);
           flashing.phase = action === 'cancel' ? 'Disconnecting...' : 'Flashing...';
           flashing.percent = 0;
           resolve(action);
@@ -337,7 +350,7 @@ export function createSetup(config) {
         stock,
         chip: device.chip,
       };
-      Object.assign(flashing, { active: true, percent: 0, phase: 'Downloading firmware...' });
+      Object.assign(flashing, { active: true, backupUrl: '', percent: 0, phase: 'Downloading firmware...' });
       const onProgress = percent => {
         flashing.phase = 'Flashing...';
         flashing.percent = percent;
@@ -351,6 +364,7 @@ export function createSetup(config) {
           const written = await flashEsp32(port, data, {
             ...selection,
             review: reviewMigration,
+            onVerified: releaseBackup,
             onReadProgress: fraction => {
               flashing.phase = 'Backing up data...';
               flashing.percent = Math.floor(fraction * 99);

@@ -5,6 +5,7 @@ import { configName } from './site.js';
 import { assetUrl, findFreshFeedUrl, firmwareHashFromConfig, withFirmwareHash } from './firmware-url.js';
 import { bytesToBinaryString, delay } from './util.js?v=20261219a';
 import { flashMd5 } from './flash-md5.js';
+import { pendingMigrations } from './migration-store.js';
 import { APP_ADDRESS, prepareEsp32Flash } from './repartition.js?v=20261219b';
 
 async function fetchCurrentFirmwareHash() {
@@ -95,8 +96,16 @@ async function checkChip(loader, chip) {
 }
 
 export async function writeEsp32(loader, image, options) {
-  const plan = await prepareEsp32Flash(loader, image, options);
+  const migrations = options.migrations ?? pendingMigrations;
+  const mac = (await loader.chip.readMac(loader)).toLowerCase();
+  if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac) || mac === '00:00:00:00:00:00') {
+    throw new Error('Could not identify the device. Nothing was written.');
+  }
+  const pending = await migrations.get(mac);
+  if(!pending && options.chip) await checkChip(loader, options.chip);
+  const plan = await prepareEsp32Flash(loader, image, { ...options, mac, pending });
   if(!plan) return false;
+  if(plan.migration) await migrations.set(mac, plan.migration);
   const fileArray = plan.fileArray.map(({ address, data }) => ({ address, data: bytesToBinaryString(data) }));
   await loader.writeFlash({
     compress: true,
@@ -109,6 +118,8 @@ export async function writeEsp32(loader, image, options) {
     // Reserve completion for the final checksum and reset.
     reportProgress: (i, written, total) => options.onProgress(99 * (i + written / total) / fileArray.length),
   });
+  if(pending || plan.migration) await migrations.delete(mac);
+  options.onVerified?.(mac);
   return true;
 }
 
@@ -122,7 +133,7 @@ class FlashTransport extends Transport {
 }
 
 export async function flashEsp32(port, data, options) {
-  const { terminal, onProgress, onLoader, chip } = options;
+  const { terminal, onProgress, onLoader } = options;
   const transport = new FlashTransport(port);
   const loader = new ESPLoader({
     transport,
@@ -146,7 +157,6 @@ export async function flashEsp32(port, data, options) {
 
   let written;
   try {
-    if(chip) await checkChip(loader, chip);
     written = await writeEsp32(loader, new Uint8Array(await data.arrayBuffer()), options);
     if(written) await delay(100);
     await loader.after('hard_reset');

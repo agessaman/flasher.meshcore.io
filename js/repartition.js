@@ -1,7 +1,6 @@
 import { flashMd5, hex } from './flash-md5.js';
-import { recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219b';
-
-import { TABLE, TABLE_SIZE, parsePartitions, appUpdate, mergedFirmware } from './esp-image.js';
+import { hasSpiffsMagic, recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219b';
+import { SECTOR, TABLE, TABLE_SIZE, parsePartitions, appUpdate, mergedFirmware } from './esp-image.js';
 export { APP_ADDRESS, parsePartitions } from './esp-image.js';
 
 function dataPartition(entries, subtype) {
@@ -75,27 +74,63 @@ export function rebuildStorage(raw, size, stock) {
   return { damaged, image: writeSpiffs(files, size) };
 }
 
+function rawBackup(parts) {
+  return new Blob(parts, { type: 'application/octet-stream' });
+}
+
+async function resumeMigration(loader, limit, mac, pending, review) {
+  const { firmware, table, offset, size, rebuilt, backup, damaged, stock } = pending;
+  const target = mergedFirmware(firmware, loader.chip, limit);
+  const current = parsePartitions(backup.subarray(0, TABLE_SIZE), limit);
+  const previous = dataPartition(current, 0x82);
+  const storage = dataPartition(target.entries, 0x82);
+  if(!previous || backup.length !== TABLE_SIZE + previous.size || !storage || storage.flags ||
+     storage.offset !== offset || storage.size !== size || rebuilt.length !== size ||
+     !samePartition(dataPartition(current, 2), dataPartition(target.entries, 2)) ||
+     table.length !== TABLE_SIZE || !table.every((b, i) => b === firmware[TABLE + i])) {
+    throw new Error('The saved migration is inconsistent. Nothing was written.');
+  }
+  const action = await review({ mac, resume: true, backup: rawBackup([backup]), damaged, stock });
+  if(action !== 'resume') return null;
+  return { eraseAll: false, fileArray: migrationWrites(target.full, previous, storage, rebuilt) };
+}
+
+const MERGED_REQUIRED = 'Erasing requires a merged image with a bootloader and partition table.';
+
 // A failed conversion must never turn into an automatic wipe.
 export async function prepareEsp32Flash(loader, image, {
-  address, eraseAll, paired, stock, review, onReadProgress,
+  address, eraseAll, paired, stock, review, onReadProgress, mac, pending,
 }) {
-  if(address && eraseAll) throw new Error('Erasing requires a merged image with a bootloader and partition table.');
   const limit = await loader.getFlashSize() * 1024; // bundled loader reports KiB
   if(!limit) throw new Error('Could not confirm flash capacity. Nothing was written.');
+  if(pending) return resumeMigration(loader, limit, mac, pending, review);
+  if(address && eraseAll) throw new Error(MERGED_REQUIRED);
   const target = address === 0 ? mergedFirmware(image, loader.chip, limit) : null;
   const erase = { eraseAll: true, fileArray: [{ address: 0, data: image }] };
   if(eraseAll) return erase;
 
   const table = await readVerified(loader, TABLE, TABLE_SIZE);
   const current = parsePartitions(table, limit);
-  if(!target) return { eraseAll: false, fileArray: appUpdate(image, current, loader.chip) };
-
-  const next = target.entries;
   const previous = dataPartition(current, 0x82);
+
+  async function keepStorage(fileArray) {
+    if(previous && !previous.flags) {
+      const block = await readVerified(loader, previous.offset, SECTOR);
+      if(hasSpiffsMagic(block, previous.size)) return { eraseAll: false, fileArray };
+    }
+    const action = await review({ mac, warning: true, appOnly: !target, damaged: [] });
+    if(action === 'erase') {
+      if(!target) throw new Error(MERGED_REQUIRED);
+      return erase;
+    }
+    return action === 'continue' ? { eraseAll: false, fileArray } : null;
+  }
+
+  if(!target) return keepStorage(appUpdate(image, current, loader.chip));
+  const next = target.entries;
   const storage = dataPartition(next, 0x82);
-  const nvs = dataPartition(next, 2);
   if(paired && current.length === next.length && next.every((p, i) => samePartition(p, current[i]))) {
-    return { eraseAll: false, fileArray: target.update };
+    return keepStorage(target.update);
   }
 
   let reason;
@@ -105,28 +140,25 @@ export async function prepareEsp32Flash(loader, image, {
   else if(!previous || !storage || previous.flags || storage.flags) {
     reason = 'The device and firmware need compatible, unencrypted SPIFFS storage.';
   }
-  else if(!samePartition(nvs, dataPartition(current, 2))) {
+  else if(!samePartition(dataPartition(next, 2), dataPartition(current, 2))) {
     reason = 'The settings partition (NVS) changed or is missing.';
   }
   else if(samePartition(previous, storage)) {
-    return { eraseAll: false, fileArray: target.full };
+    return keepStorage(target.full);
   }
 
   let backup;
   let damaged = [];
-  let fileArray;
+  let rebuilt;
   if(previous && !previous.flags) {
     onReadProgress?.(0);
     loader.baudrate = 921600;
     await loader.changeBaud();
     const raw = await readVerified(loader, previous.offset, previous.size, onReadProgress);
-    backup = new Blob([table, raw], { type: 'application/octet-stream' });
+    backup = rawBackup([table, raw]);
     if(!reason) {
       try {
-        const rebuilt = rebuildStorage(raw, storage.size, stock);
-        damaged = rebuilt.damaged;
-        reason = rebuilt.reason;
-        if(!reason) fileArray = migrationWrites(target.full, previous, storage, rebuilt.image);
+        ({ image: rebuilt, damaged, reason } = rebuildStorage(raw, storage.size, stock));
       }
       catch(e) {
         reason = e.message;
@@ -134,10 +166,18 @@ export async function prepareEsp32Flash(loader, image, {
     }
   }
 
-  const action = await review({ backup, reason, stock, damaged });
+  const action = await review({ mac, backup, reason, stock, damaged });
   if(action === 'erase') return erase;
-  if(action === 'keep' && !reason) return { eraseAll: false, fileArray };
-  return null;
+  if(action !== 'keep' || !rebuilt) return null;
+  return {
+    eraseAll: false,
+    fileArray: migrationWrites(target.full, previous, storage, rebuilt),
+    migration: {
+      firmware: image, table: image.subarray(TABLE, TABLE + TABLE_SIZE),
+      offset: storage.offset, size: storage.size, rebuilt,
+      backup: new Uint8Array(await backup.arrayBuffer()), damaged, stock,
+    },
+  };
 }
 
 function migrationWrites(full, previous, storage, data) {
