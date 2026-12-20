@@ -80,6 +80,27 @@ const files = [
   ['/identity/_main.id', 96], ['/contacts3', 31464], ['/bl/hash', 110], ['/mqtt.json', 1238],
   ['/prefs.json', 543], ['/acl', 33], ['/web_auth', 13], ['/bl2/keep', 15],
 ].map(([name, n]) => ({ name, data: Uint8Array.from({ length: n }, (_, i) => i * 13) }));
+files[4].data = new TextEncoder().encode(JSON.stringify({ name: 'test', settings: 'a'.repeat(500) }));
+
+function blockedBy(source) {
+  const result = rebuildStorage(writeSpiffs(source, min.size), companion.size);
+  assert.equal(result.image, undefined);
+  return result.reason;
+}
+assert.match(blockedBy([files[4]]), /identity.*missing/);
+for(const n of [0, 95, 97]) {
+  assert.match(blockedBy([{ name: files[0].name, data: new Uint8Array(n) }, files[4]]), /96 bytes/);
+}
+assert.match(blockedBy([files[0], { name: '/prefs.json', data: Uint8Array.of(123) }]), /valid JSON/);
+for(const name of ['/com_prefs', '/node_prefs', '/new_prefs']) {
+  const legacy = { name, data: Uint8Array.of(1) };
+  assert.match(blockedBy([legacy]), /identity.*missing/);
+  assert.match(blockedBy([files[0], { name, data: new Uint8Array() }]), /empty/);
+  const raw = writeSpiffs([legacy, files[0]], min.size);
+  assert.ok(rebuildStorage(raw, companion.size).image);
+  raw.fill(0xff, 0, 2);
+  assert.match(rebuildStorage(raw, companion.size).reason, /preferences/);
+}
 
 function merged(layout, padded) {
   const image = Buffer.alloc(padded ? layout.offset + layout.size : 0x12000, 0xff);

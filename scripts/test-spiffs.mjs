@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { listSpiffs, readSpiffs, spiffsUsage, writeSpiffs } from '../js/spiffs.js';
+import { listSpiffs, readSpiffs, recoverSpiffs, spiffsUsage, writeSpiffs } from '../js/spiffs.js';
 
 const mkspiffs = process.argv[2] ?? join(homedir(), '.platformio/packages/tool-mkspiffs/mkspiffs_espressif32_arduino');
 const sizes = [0x20000, 0x60000, 0x160000];
@@ -59,6 +59,19 @@ assert.deepEqual(readSpiffs(used), [{ name: files[0].name, data: files[0].data.w
 view.setUint16(13 * 256 + 49, 2, true);
 assert.throws(() => readSpiffs(used), /SPIFFS/);
 assert.equal(listSpiffs(used)[0].size, 96);
+
+for(const corrupt of [
+  v => v.setUint16(0, 0xffff, true),
+  v => v.setUint16(0, 0, true),
+  v => v.setUint16(0, 1, true),
+  v => v.setUint32(256 + 8, 251, true),
+  v => v.setUint32(256 + 8, 542, true),
+  v => v.setUint32(256 + 8, 1004, true),
+]) {
+  const raw = writeSpiffs([files[4], files[0]], sizes[0]);
+  corrupt(new DataView(raw.buffer));
+  assert.deepEqual(recoverSpiffs(raw), { files: [files[0]], damaged: ['/prefs.json'] });
+}
 
 // Failed rewrites can leave multiple live continuation pages. Listing
 // still works, but choosing one could silently mix file revisions.

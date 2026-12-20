@@ -62,12 +62,15 @@ export function listSpiffs(image) {
     const base = block * BLOCK;
     check(word(base + PAGE - 4) === magic(count, block));
     for(let slot = 1; slot < PAGES; slot++) {
-      const id = word(base + (slot - 1) * 2);
-      if(id === 0 || id === 0xffff) continue; // deleted or free
+      const lookup = word(base + (slot - 1) * 2);
       const at = base + slot * PAGE;
       const flags = image[at + 4];
       if(!(flags & 0x80) || !(flags & 0x40)) continue; // deleted page or object
-      const valid = word(at) === id && (flags & 7) === (id & INDEX ? 0 : 4);
+      // A finalized index page still identifies the file even if its lookup was lost.
+      const liveIndex = (flags & 7) === 0;
+      if(!liveIndex && (lookup === 0 || lookup === 0xffff)) continue;
+      const id = liveIndex ? word(at) | INDEX : lookup;
+      const valid = word(at) === id && lookup === id && (flags & 7) === (id & INDEX ? 0 : 4);
       const span = word(at + 2);
       if(id & INDEX) {
         const object = id & ~INDEX;
@@ -83,6 +86,13 @@ export function listSpiffs(image) {
         dataPages.set(at / PAGE, { id, span });
       }
     }
+  }
+
+  for(const { id, span } of dataPages.values()) {
+    const header = indexes.get(id)?.get(0);
+    if(header == null) continue;
+    const size = view.getUint32(header + 8, true);
+    if(size === 0xffffffff || span * PAYLOAD >= size) damaged.add(id);
   }
 
   function read(id, spans, size) {
@@ -103,12 +113,13 @@ export function listSpiffs(image) {
       const start = page * PAGE + HEADER;
       const length = Math.min(PAYLOAD, size - span * PAYLOAD);
       data.set(image.subarray(start, start + length), span * PAYLOAD);
+      if(length < PAYLOAD) check(image.subarray(start + length, start + PAYLOAD).every(b => b === 0xff));
       pointer += 2;
     }
     // A short length field can leave live data beyond the declared end.
     check(spans.size === index + 1);
     if(pointer + 2 <= spans.get(index) + PAGE) {
-      check(dataPages.get(word(pointer))?.id !== id);
+      check(word(pointer) === 0xffff);
     }
     return data;
   }

@@ -73,14 +73,32 @@ async function readVerified(loader, offset, size, progress) {
   return result;
 }
 
+const IDENTITY = '/identity/_main.id';
+const PREFS = ['/prefs.json', '/com_prefs', '/node_prefs', '/new_prefs'];
+
 export function rebuildStorage(raw, size, stock) {
   const { files: recovered, damaged } = recoverSpiffs(raw);
-  const critical = name => name === '/identity/_main.id' || name === '/prefs.json';
-  for(const file of recovered) {
-    if(critical(file.name) && !file.data.length) damaged.push(file.name);
+  const critical = damaged.find(name => name === IDENTITY || PREFS.includes(name));
+  if(critical) {
+    return { damaged, reason: `Your identity or preferences could not be recovered. ${critical} is damaged.` };
   }
-  if(damaged.some(critical)) {
-    return { damaged, reason: 'Your identity or preferences could not be recovered. Save the backup before continuing.' };
+  const identity = recovered.find(f => f.name === IDENTITY);
+  const prefs = recovered.filter(f => PREFS.includes(f.name));
+  if(!identity && prefs.length) {
+    return { damaged, reason: `Your identity file (${IDENTITY}) is missing.` };
+  }
+  if(identity && identity.data.length !== 96) {
+    return { damaged: [...damaged, IDENTITY], reason: 'Your identity file must be exactly 96 bytes.' };
+  }
+  for(const file of prefs) {
+    if(!file.data.length) return { damaged: [...damaged, file.name], reason: `${file.name} is empty.` };
+    if(file.name !== '/prefs.json') continue;
+    try {
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.data));
+    }
+    catch {
+      return { damaged: [...damaged, file.name], reason: '/prefs.json is not valid JSON.' };
+    }
   }
   const files = recovered.filter(f => !f.name.startsWith('/bl/') && !(stock && f.name === '/mqtt.json'));
   const { used, capacity } = spiffsUsage(files, size);
