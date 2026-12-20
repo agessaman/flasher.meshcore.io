@@ -2,11 +2,11 @@ import { reactive, ref, shallowRef, nextTick, watch, computed, onMounted } from 
 import { SerialConsole } from '/lib/console.js';
 import { commandReference } from './commands.js';
 import { firmwareClasses, hasVersions, roleValue, renderNotice, formatChangeLog, firmwareUrl } from './catalog.js';
-import { Dfu, downloadFirmware, esp32Address, flashEsp32, flashNrf52, isMergedImage, pickFlashFile, releaseFlasher } from './flash.js?v=20261219b';
+import { Dfu, downloadFirmware, esp32Address, flashEsp32, flashNrf52, isMergedImage, pickFlashFile, releaseFlasher } from './flash.js?v=20261219c';
 import { CONSOLE_PATH, buildPath, parsePath, isSamePage } from './router.js';
 import { serialAPI, serialSupported } from './serial.js';
 import { isIframe, logoFile } from './site.js';
-import { hasMergedLayout } from './repartition.js?v=20261219b';
+import { hasMergedLayout } from './repartition.js?v=20261219c';
 
 const WEB_SERIAL_UNSUPPORTED = "This browser can't flash. Use Chrome or Edge on a computer, or Chrome on Android.";
 
