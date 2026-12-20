@@ -188,8 +188,11 @@ async function run(from, to, options = {}) {
         assert.match(text, /Resume migration/);
         assert.doesNotMatch(text, /Erase device/);
       }
-      assert.equal(text.includes('Download raw backup'), !!backup);
-      for(const name of damaged) assert.ok(text.includes(name + ' is damaged and will not be kept.'));
+      assert.equal(text.includes('Save a backup first'), !!backup);
+      // A blocked migration shows only its reason, so damaged files are listed when Keep is offered.
+      for(const name of reason ? [] : damaged) {
+        assert.match(text, new RegExp(name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + "\\s+is damaged and won't be kept"));
+      }
       if(!reason && damaged.includes('/contacts3')) assert.match(text, /empty contact list/);
       if(options.reason) assert.match(reason, options.reason);
       else assert.equal(reason, undefined);
