@@ -2,10 +2,11 @@ import { reactive, ref, shallowRef, nextTick, watch, computed, onMounted } from 
 import { SerialConsole } from '/lib/console.js';
 import { commandReference } from './commands.js';
 import { firmwareClasses, hasVersions, roleValue, renderNotice, formatChangeLog, firmwareUrl } from './catalog.js';
-import { Dfu, downloadFirmware, esp32Address, flashEsp32, flashNrf52, isMergedImage, pickFlashFile, releaseFlasher } from './flash.js';
+import { Dfu, downloadFirmware, esp32Address, flashEsp32, flashNrf52, isMergedImage, pickFlashFile, releaseFlasher } from './flash.js?v=20261219a';
 import { CONSOLE_PATH, buildPath, parsePath, isSamePage } from './router.js';
 import { serialAPI, serialSupported } from './serial.js';
 import { isIframe, logoFile } from './site.js';
+import { hasMergedLayout } from './repartition.js';
 
 const WEB_SERIAL_UNSUPPORTED = "This browser can't flash. Use Chrome or Edge on a computer, or Chrome on Android.";
 
@@ -37,6 +38,7 @@ export function createSetup(config) {
       version: null,
       firmwareClass: null,
       wipe: false,
+      stock: false,
     });
 
     const flashing = reactive({
@@ -46,6 +48,7 @@ export function createSetup(config) {
       percent: 0,
       log: '',
       error: '',
+      phase: '',
       dfuComplete: false,
     });
 
@@ -118,6 +121,8 @@ export function createSetup(config) {
     // --- navigation ---
 
     const selectFirmware = (firmware) => {
+      selected.wipe = false;
+      selected.stock = false;
       selected.firmware = firmware;
       selected.version = firmware && Object.keys(firmware.version).find(v => firmware.version[v].files.length > 0);
     };
@@ -142,11 +147,28 @@ export function createSetup(config) {
 
     const resetFlashing = async () => {
       await releaseFlasher(flashing.instance);
-      Object.assign(flashing, { instance: null, active: false, percent: 0, log: '', error: '', dfuComplete: false });
+      Object.assign(flashing, { instance: null, active: false, phase: '', percent: 0, log: '', error: '', dfuComplete: false });
+      selected.wipe = false;
     };
 
     const retry = resetFlashing;
     const close = () => location.reload();
+
+    const migration = shallowRef(null);
+    const reviewMigration = ({ backup, reason, stock }) => new Promise(resolve => {
+      const url = backup && URL.createObjectURL(backup);
+      migration.value = {
+        url, reason, stock,
+        choose(action) {
+          if(action === 'erase' && !confirm('Erase this device? This deletes your identity, passwords, and all other data.')) return;
+          migration.value = null;
+          if(url) URL.revokeObjectURL(url);
+          flashing.phase = action === 'cancel' ? 'Disconnecting...' : 'Flashing...';
+          flashing.percent = 0;
+          resolve(action);
+        },
+      };
+    });
 
     // --- URL sync ---
 
@@ -172,6 +194,12 @@ export function createSetup(config) {
     };
 
     window.addEventListener('popstate', () => {
+      if(flashing.active && !flashing.error && flashing.percent < 100 && !migration.value) {
+        // Keep the pending backup prompt and serial session reachable.
+        setLocation(currentPath.value, true);
+        return;
+      }
+      migration.value?.choose('cancel');
       if(serialCon.opened) closeSerialCon();
       flashing.active = false;
       flashing.log = '';
@@ -241,27 +269,24 @@ export function createSetup(config) {
       flashing.dfuComplete = true;
     };
 
-    const customFirmwareLoad = (ev) => {
+    const customFirmwareLoad = async (ev) => {
       const file = ev.target.files[0];
+      if(!file) return;
+      const esp32 = /\.bin$/i.test(file.name);
+      const merged = esp32 && (isMergedImage(file.name) || await hasMergedLayout(file));
       selected.device = {
         name: 'Custom device',
-        type: file.name.endsWith('.bin') ? 'esp32' : 'nrf52',
+        type: esp32 ? 'esp32' : 'nrf52',
       };
 
-      if(isMergedImage(file.name)) {
-        alert(
-          'You selected custom file that ends with "merged.bin". ' +
-          'This will erase your flash! Proceed with caution. ' +
-          'If you want just to update your firmware, please use non-merged bin.'
-        );
-        selected.wipe = true;
-      }
+      selected.wipe = false;
+      selected.stock = false;
 
       selected.firmware = {
         icon: 'unknown_document',
         title: file.name,
         version: {
-          [file.name]: { customFile: true, files: [{ type: 'flash', file }] },
+          [file.name]: { customFile: true, merged, files: [{ type: merged ? 'flash-wipe' : 'flash', file }] },
         },
       };
       selected.version = file.name;
@@ -299,8 +324,13 @@ export function createSetup(config) {
     };
 
     const flashDevice = async () => {
-      const esp32 = selected.device.type === 'esp32';
-      const file = pickFlashFile(currentVersion.value.files, { esp32, wipe: selected.wipe });
+      const { device, firmware, wipe } = selected;
+      const esp32 = device.type === 'esp32';
+      const files = currentVersion.value.files;
+      const family = firmware.class ?? device.class;
+      const stock = currentVersion.value.customFile ? selected.stock : family === 'community';
+      const checkLayout = family === 'observer' || (stock && !firmware['github-zephcore']);
+      const file = pickFlashFile(files, { esp32, wipe, checkLayout });
       if(!file) {
         alert('Cannot find configuration for flash file! please report this to Discord.');
         return;
@@ -316,19 +346,32 @@ export function createSetup(config) {
       }
 
       const port = await serialAPI.requestPort({});
-      const onProgress = (percent) => { flashing.percent = percent };
+      const onProgress = percent => {
+        flashing.phase = 'Flashing...';
+        flashing.percent = percent;
+      };
+      flashing.phase = esp32 ? 'Checking device...' : 'Flashing...';
+      flashing.percent = 0;
       flashing.active = true;
 
       try {
         if(esp32) {
-          await flashEsp32(port, data, {
+          const written = await flashEsp32(port, data, {
             address: esp32Address(file),
-            eraseAll: selected.wipe,
+            eraseAll: wipe,
+            paired: files.some(f => f.type === 'flash-update'),
+            stock,
+            review: reviewMigration,
+            onReadProgress: fraction => {
+              flashing.phase = 'Backing up data...';
+              flashing.percent = Math.floor(fraction * 99);
+            },
             terminal: log,
             onProgress,
             onLoader: (loader) => { flashing.instance = loader },
-            chip: selected.device?.chip,
+            chip: device.chip,
           });
+          if(!written) await resetFlashing();
         }
         else {
           const dfu = flashing.instance = new Dfu(port);
@@ -347,7 +390,7 @@ export function createSetup(config) {
         displayWelcomeBanner.value = false;
       },
       snackbar,
-      selected, flashing, eraser, serialCon,
+      selected, flashing, migration, eraser, serialCon,
       deviceFilterText, deviceFilter, hoveredDevice, devices, deviceFirmwareByClass,
       currentVersion, notice, downloads, fwValue, formatChangeLog,
       selectFirmware, stepBack, retry, close,

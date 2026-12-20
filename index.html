@@ -14,7 +14,7 @@
        cached by the CDN/browser (GitHub Pages + Cloudflare cache assets for
        hours). -->
   <link href="/css/flasher.css?v=20260930a" rel="stylesheet">
-  <script type="module" src="/flasher.js?v=20260930a"></script>
+  <script type="module" src="/flasher.js?v=20261219a"></script>
 </head>
 
 <body class="dark">
@@ -123,10 +123,29 @@
             </button>
           </nav>
         </article>
+        <article v-else-if="migration">
+          <h6>Storage layout change</h6>
+          <p v-if="migration.reason"><strong>Can't keep your data.</strong> {{ migration.reason }} Nothing was written.</p>
+          <p v-else>
+            You can keep your identity, passwords, settings, and contacts.
+            The device will rebuild its advert cache.
+            <span v-if="migration.stock">Stock MeshCore skips MQTT settings.</span>
+          </p>
+          <template v-if="migration.url">
+            <p>Save a backup before flashing. It contains your node's <strong>private key</strong> and passwords. Keep it private.</p>
+            <a :href="migration.url" download="meshcore-partitions-spiffs.bin">Download raw backup</a>
+          </template>
+          <p>Keep the device connected until flashing finishes.</p>
+          <nav class="small-margin wrap">
+            <button v-if="!migration.reason" @click="migration.choose('keep')">Keep my data</button>
+            <button class="border" @click="migration.choose('erase')">Erase device</button>
+            <button class="transparent" @click="migration.choose('cancel')">Cancel</button>
+          </nav>
+        </article>
         <article v-else>
           <div class="row">
             <div class="max" v-if="flashing.percent < 100">
-              <h6><progress class="circle small"></progress> Flashing...</h6>
+              <h6><progress class="circle small"></progress> {{ flashing.phase }}</h6>
               <p>Please do not disconnect the device</p>
             </div>
             <div class="max" v-else>
@@ -196,13 +215,22 @@
         </header>
         <ul class="list border" v-if="selected.device.type === 'esp32'">
           <li>
-            <label class="checkbox">
-              <input type="checkbox" v-model="selected.wipe">
+            <label class="radio">
+              <input type="radio" name="storage" v-model="selected.wipe" :value="false">
+              <span>Keep my data</span>
+            </label>
+          </li>
+          <li>
+            <label class="radio">
+              <input type="radio" name="storage" v-model="selected.wipe" :value="true">
               <span>Erase device</span>
-              <div class="tooltip right max">
-                DO NOT carry out a full erase if you are simply updating your MeshCore device,
-                otherwise it will erase your MeshCore identity for that device.
-              </div>
+            </label>
+          </li>
+          <li v-if="selected.wipe">This deletes your identity, passwords, and all other data.</li>
+          <li v-else-if="currentVersion?.merged">
+            <label class="checkbox">
+              <input type="checkbox" v-model="selected.stock">
+              <span>Stock MeshCore (skip MQTT settings)</span>
             </label>
           </li>
         </ul>
@@ -392,8 +420,8 @@
           development build. Then click <strong>Flash!</strong> and grant serial
           access when prompted. Keep the device connected until it reports
           <em>Flashing complete</em>.</p>
-          <p>Updating an existing device? Leave <strong>Erase device</strong>
-          unchecked so your identity and settings are preserved.</p>
+          <p>Updating an existing device? Choose <strong>Keep my data</strong>.
+          If the storage layout changes, save the backup before continuing.</p>
         </li>
       </ol>
 
