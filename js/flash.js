@@ -1,12 +1,11 @@
 // Flashing backends: esptool.js for ESP32, adafruit-nrfutil style serial DFU for nRF52
-import { Dfu } from '/lib/dfu.js';
-import { ESPLoader, Transport, HardReset } from '/lib/esp32.js';
+import { Dfu } from '../lib/dfu.js';
+import { ESPLoader, Transport, HardReset } from '../lib/esp32.js';
 import { configName } from './site.js';
 import { assetUrl, findFreshFeedUrl, firmwareHashFromConfig, withFirmwareHash } from './firmware-url.js';
-import { blobToBinaryString, delay } from './util.js';
-
-// ESP32 app partition; merged images (bootloader + partitions + app) start at 0
-const ESP32_APP_ADDRESS = 0x10000;
+import { bytesToBinaryString, delay } from './util.js?v=20261219a';
+import { flashMd5 } from './flash-md5.js';
+import { APP_ADDRESS, prepareEsp32Flash } from './repartition.js';
 
 async function fetchCurrentFirmwareHash() {
   try {
@@ -54,17 +53,19 @@ export async function downloadFirmware(name, config) {
   return await res.blob();
 }
 
-export const isMergedImage = (filename) => /-merged\.bin$/.test(filename);
+export const isMergedImage = (filename) => /-merged\.bin$/i.test(filename);
 
 export function esp32Address(file) {
-  return file.type === 'flash-wipe' || isMergedImage(file.title ?? file.file?.name ?? '') ? 0 : ESP32_APP_ADDRESS;
+  return file.type === 'flash-wipe' || isMergedImage(file.title ?? file.file?.name ?? '') ? 0 : APP_ADDRESS;
 }
 
 // Picks the file to flash from a version's files (custom uploads carry the File object itself)
-export function pickFlashFile(files, { esp32, wipe }) {
+export function pickFlashFile(files, { esp32, wipe, checkLayout }) {
   const flashFiles = files.filter(f => f.type.startsWith('flash'));
   if(esp32) {
-    const preferred = flashFiles.find(f => f.type === (wipe ? 'flash-wipe' : 'flash-update'));
+    // Only the merged artifact carries the target layout. If it matches,
+    // prepareEsp32Flash uses just its app for a normal update.
+    const preferred = flashFiles.find(f => f.type === (wipe || checkLayout ? 'flash-wipe' : 'flash-update'));
     if(preferred) return preferred;
   }
 
@@ -93,25 +94,44 @@ async function checkChip(loader, chip) {
   }
 }
 
-// onLoader receives the ESPLoader as soon as it exists, so the caller can release the port later
-export async function flashEsp32(port, data, { address, eraseAll, terminal, onProgress, onLoader, chip }) {
-  const transport = new Transport(port, true);
-  const options = {
-    transport,
-    terminal,
+export async function writeEsp32(loader, image, options) {
+  const plan = await prepareEsp32Flash(loader, image, options);
+  if(!plan) return false;
+  const fileArray = plan.fileArray.map(({ address, data }) => ({ address, data: bytesToBinaryString(data) }));
+  await loader.writeFlash({
     compress: true,
-    eraseAll,
+    eraseAll: plan.eraseAll,
     flashSize: 'keep',
     flashMode: 'keep',
     flashFreq: 'keep',
+    fileArray,
+    calculateMD5Hash: flashMd5,
+    // Reserve completion for the final checksum and reset.
+    reportProgress: (i, written, total) => options.onProgress(99 * (i + written / total) / fileArray.length),
+  });
+  return true;
+}
+
+// The bundled Transport cancels its reader but waits for the lock to
+// disappear before closing. Release it on both baud changes and exit.
+class FlashTransport extends Transport {
+  async waitForUnlock(delay) {
+    this.reader?.releaseLock();
+    await super.waitForUnlock(delay);
+  }
+}
+
+export async function flashEsp32(port, data, options) {
+  const { terminal, onProgress, onLoader, chip } = options;
+  const transport = new FlashTransport(port);
+  const loader = new ESPLoader({
+    transport,
+    terminal,
     baudrate: 115200,
     romBaudrate: 115200,
+    serialOptions: { bufferSize: 1024 * 1024 },
     enableTracing: false,
-    fileArray: [{ data: await blobToBinaryString(data), address }],
-    reportProgress: (_, written, total) => onProgress((written / total) * 100),
-  };
-
-  const loader = new ESPLoader(options);
+  });
   loader.hr = new HardReset(transport);
   onLoader?.(loader);
 
@@ -124,30 +144,28 @@ export async function flashEsp32(port, data, { address, eraseAll, terminal, onPr
     throw new Error(`Failed to initialize. Did you place the device into firmware download mode? Detail: ${e}`);
   }
 
-  if(chip) {
-    try {
-      await checkChip(loader, chip);
-    }
-    catch(e) {
-      await transport.disconnect();
-      throw e;
-    }
-  }
-
+  let written;
   try {
-    await loader.writeFlash(options);
-    await delay(100);
+    if(chip) await checkChip(loader, chip);
+    written = await writeEsp32(loader, new Uint8Array(await data.arrayBuffer()), options);
+    if(written) await delay(100);
     await loader.after('hard_reset');
     await delay(100);
   }
   catch(e) {
-    console.error(e);
     throw new Error(`ESP32 flashing failed: ${e}`);
   }
   finally {
-    await pulseRts(transport);
-    await transport.disconnect();
+    try {
+      await pulseRts(transport);
+    }
+    finally {
+      await transport.disconnect();
+      onLoader?.(null);
+    }
   }
+  if(written) onProgress(100);
+  return written;
 }
 
 export async function flashNrf52(dfu, data, onProgress) {

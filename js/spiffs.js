@@ -32,8 +32,8 @@ export function spiffsUsage(files, size) {
   // Reserve two whole blocks for SPIFFS garbage collection.
   const capacity = (blocks(size) - 2) * (PAGES - 1);
   let used = 0;
-  for(const { data } of files) {
-    const pages = Math.ceil(data.length / PAYLOAD);
+  for(const file of files) {
+    const pages = Math.ceil((file.data?.length ?? file.size) / PAYLOAD);
     used += 1 + pages + Math.max(0, Math.ceil((pages - FIRST_COUNT) / NEXT_COUNT));
   }
   return { used, capacity };
@@ -87,6 +87,9 @@ export function listSpiffs(image) {
     for(let span = 0; span * PAYLOAD < size; span++) {
       if(pointer + 2 > spans.get(index) + PAGE) {
         index++;
+        if(spans.get(index) === null) {
+          throw new Error('A file has conflicting SPIFFS indexes. Save the backup and cancel to preserve the original data.');
+        }
         check(spans.get(index) != null);
         pointer = spans.get(index) + NEXT;
       }

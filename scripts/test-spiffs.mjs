@@ -59,6 +59,20 @@ assert.deepEqual(readSpiffs(used), [{ name: files[0].name, data: files[0].data.w
 view.setUint16(13 * 256 + 49, 2, true);
 assert.throws(() => readSpiffs(used), /SPIFFS/);
 assert.equal(listSpiffs(used)[0].size, 96);
+
+// Failed rewrites can leave multiple live continuation pages. Listing
+// still works, but choosing one could silently mix file revisions.
+const conflict = writeSpiffs([files[5], files[0]], sizes[0]);
+const span = 111; // 1 header + 103 data pages, skipping each block's lookup
+const duplicate = 511;
+assert.equal(conflict[span * 256 + 4], 0xf8);
+conflict.copyWithin(duplicate * 256, span * 256, (span + 1) * 256);
+const conflictView = new DataView(conflict.buffer);
+conflictView.setUint16(31 * 4096 + 28, 0x8001, true);
+const [ambiguous, good] = listSpiffs(conflict);
+assert.equal(ambiguous.size, 61000);
+assert.throws(ambiguous.read, /conflicting SPIFFS indexes/);
+assert.deepEqual(good.read(), files[0].data);
 console.log('ok: SPIFFS round trips, capacity, rewrites, deletions and invalid references');
 
 if(!existsSync(mkspiffs) && !process.argv[2]) {
