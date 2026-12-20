@@ -136,7 +136,6 @@
           <p v-else>
             You can keep your identity and preferences.
             The device will rebuild its advert cache.
-            <span v-if="migration.stock">Stock MeshCore skips MQTT settings.</span>
             This browser saves the backup and firmware until the update verifies.
           </p>
           <p v-for="name in migration.damaged" :key="name" role="alert">

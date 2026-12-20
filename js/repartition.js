@@ -87,7 +87,7 @@ export function wellFormedPrefs(bytes) {
   return object(0) && i === text.length;
 }
 
-export function rebuildStorage(raw, size, stock) {
+export function rebuildStorage(raw, size) {
   const { files: recovered, damaged } = recoverSpiffs(raw);
   const critical = damaged.find(name => name === IDENTITY || PREFS.includes(name));
   if(critical) {
@@ -108,7 +108,7 @@ export function rebuildStorage(raw, size, stock) {
       return { damaged: [...damaged, file.name], reason: '/prefs.json is unreadable.' };
     }
   }
-  const files = recovered.filter(f => !f.name.startsWith('/bl/') && !(stock && f.name === '/mqtt.json'));
+  const files = recovered.filter(f => !f.name.startsWith('/bl/'));
   const { used, capacity } = spiffsUsage(files, size);
   if(used > capacity * 0.75) {
     return { damaged, reason: 'Your files would use more than 75% of the new storage. Free up space and try again.' };
@@ -216,7 +216,7 @@ export async function prepareEsp32Flash(loader, image, {
     backup = rawBackup([table, raw]);
     if(!reason) {
       try {
-        ({ image: rebuilt, damaged, reason } = rebuildStorage(raw, storage.size, stock));
+        ({ image: rebuilt, damaged, reason } = rebuildStorage(raw, storage.size));
       }
       catch(e) {
         reason = e.message;

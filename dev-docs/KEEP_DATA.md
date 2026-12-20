@@ -76,11 +76,13 @@ plan at 115200. If that attempt also fails, reconnect to resume the migration.
 
 ## File checks
 
-A rebuilt filesystem omits the regenerable `/bl/` cache. Stock targets
-also omit `/mqtt.json`. When the storage layout matches, SPIFFS stays
-in place and **Stock MeshCore** keeps `/mqtt.json`. For custom merged
-uploads, select **Stock MeshCore** when returning to stock. A partition
-table alone can't identify the firmware family.
+A rebuilt filesystem omits the regenerable `/bl/` cache and keeps every
+other file. `/mqtt.json` is kept for stock targets too: stock firmware
+ignores it, and it restores the observer settings if the node returns to
+an observer build. It holds broker credentials, so it stays in the backup
+and on the device. For custom merged uploads, select **Stock MeshCore**
+when returning to stock. A partition table alone can't identify the
+firmware family.
 
 Keep stops if a preferences file exists without a 96-byte
 `/identity/_main.id`, if a present identity has the wrong size, or if

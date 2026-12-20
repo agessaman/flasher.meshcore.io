@@ -222,8 +222,8 @@ for(const [from, to, isStock] of [
   assert.deepEqual(at(0x10000), espImage());
   assert.deepEqual(at(0xe000), Buffer.alloc(0x2000, 0xff));
   assert.equal(at(to.offset).length, to.size);
-  assert.deepEqual(readSpiffs(at(to.offset)), files.filter(f =>
-    !f.name.startsWith('/bl/') && !(isStock && f.name === '/mqtt.json')));
+  // Stock firmware ignores /mqtt.json, so it is kept for a later return to observer builds.
+  assert.deepEqual(readSpiffs(at(to.offset)), files.filter(f => !f.name.startsWith('/bl/')));
 }
 
 const update = await run(min, min);
