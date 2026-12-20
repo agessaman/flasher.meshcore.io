@@ -1,5 +1,5 @@
 import { flashMd5, hex } from './flash-md5.js';
-import { hasSpiffsMagic, recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219d';
+import { hasSpiffsMagic, recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219e';
 import { SECTOR, TABLE, TABLE_SIZE, parsePartitions, appUpdate, mergedFirmware } from './esp-image.js';
 export { APP_ADDRESS, parsePartitions } from './esp-image.js';
 
