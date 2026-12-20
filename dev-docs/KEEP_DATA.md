@@ -21,7 +21,12 @@ also omit `/mqtt.json`. For custom merged uploads, select **Stock MeshCore**
 when returning to stock. The flasher cannot infer the firmware family from
 a partition table. Migration does not securely erase unused flash.
 
-The flasher refuses to migrate if it can't safely read the files, if NVS
+The review lists damaged files by name. **Keep my data** skips those files
+and copies the others. If `/contacts3` is damaged, the radio starts with
+an empty contact list. The raw backup still includes the damaged files.
+
+The flasher refuses to migrate if `/identity/_main.id` or `/prefs.json`
+is damaged, if it can't safely identify the files, if NVS
 moves or changes size, or if the retained files would use more than 75%
 of the available pages after reserving two blocks for garbage collection.
 Cancel to leave the original data in place. **Erase device** wipes the

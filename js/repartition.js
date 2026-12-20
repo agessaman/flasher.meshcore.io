@@ -1,5 +1,5 @@
 import { flashMd5, hex } from './flash-md5.js';
-import { listSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js';
+import { recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219b';
 
 const TABLE = 0x8000;
 const TABLE_SIZE = 0xc00;
@@ -74,13 +74,20 @@ async function readVerified(loader, offset, size, progress) {
 }
 
 export function rebuildStorage(raw, size, stock) {
-  const files = listSpiffs(raw)
-    .filter(f => !f.name.startsWith('/bl/') && !(stock && f.name === '/mqtt.json'));
+  const { files: recovered, damaged } = recoverSpiffs(raw);
+  const critical = name => name === '/identity/_main.id' || name === '/prefs.json';
+  for(const file of recovered) {
+    if(critical(file.name) && !file.data.length) damaged.push(file.name);
+  }
+  if(damaged.some(critical)) {
+    return { damaged, reason: 'Your identity or preferences could not be recovered. Save the backup before continuing.' };
+  }
+  const files = recovered.filter(f => !f.name.startsWith('/bl/') && !(stock && f.name === '/mqtt.json'));
   const { used, capacity } = spiffsUsage(files, size);
   if(used > capacity * 0.75) {
-    throw new Error('Your files would use more than 75% of the new storage. Free up space and try again.');
+    return { damaged, reason: 'Your files would use more than 75% of the new storage. Free up space and try again.' };
   }
-  return writeSpiffs(files.map(f => ({ name: f.name, data: f.read() })), size);
+  return { damaged, image: writeSpiffs(files, size) };
 }
 
 // The review callback must explicitly approve any erase. Canceling, a bad
@@ -134,6 +141,7 @@ export async function prepareEsp32Flash(loader, image, {
   }
 
   let backup;
+  let damaged = [];
   if(previous && !previous.flags) {
     onReadProgress?.(0);
     loader.baudrate = 921600;
@@ -142,7 +150,10 @@ export async function prepareEsp32Flash(loader, image, {
     backup = new Blob([table, raw], { type: 'application/octet-stream' });
     if(!reason) {
       try {
-        fileArray.push({ address: storage.offset, data: rebuildStorage(raw, storage.size, stock) });
+        const rebuilt = rebuildStorage(raw, storage.size, stock);
+        damaged = rebuilt.damaged;
+        reason = rebuilt.reason;
+        if(!reason) fileArray.push({ address: storage.offset, data: rebuilt.image });
       }
       catch(e) {
         reason = e.message;
@@ -150,7 +161,7 @@ export async function prepareEsp32Flash(loader, image, {
     }
   }
 
-  const action = await review({ backup, reason, stock });
+  const action = await review({ backup, reason, stock, damaged });
   if(action === 'erase') return { ...original, eraseAll: true };
   if(action === 'keep' && !reason) return { eraseAll: false, fileArray };
   return null;

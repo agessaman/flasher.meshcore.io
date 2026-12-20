@@ -39,8 +39,10 @@ export function spiffsUsage(files, size) {
   return { used, capacity };
 }
 
+class SpiffsError extends Error {}
+
 function check(ok) {
-  if(!ok) throw new Error('SPIFFS is damaged or uses an unsupported format.');
+  if(!ok) throw new SpiffsError('SPIFFS is damaged or uses an unsupported format.');
 }
 
 // Keep listing separate from reading. A broken span in one file shouldn't
@@ -50,6 +52,8 @@ export function listSpiffs(image) {
   const view = new DataView(image.buffer, image.byteOffset, image.byteLength);
   const word = at => view.getUint16(at, true);
   const indexes = new Map();
+  const headers = [];
+  const damaged = new Set();
   const dataPages = new Map();
 
   // Rewrites relocate pages. Follow only live lookup entries, then use
@@ -63,23 +67,26 @@ export function listSpiffs(image) {
       const at = base + slot * PAGE;
       const flags = image[at + 4];
       if(!(flags & 0x80) || !(flags & 0x40)) continue; // deleted page or object
-      check(word(at) === id && (flags & 7) === (id & INDEX ? 0 : 4));
+      const valid = word(at) === id && (flags & 7) === (id & INDEX ? 0 : 4);
       const span = word(at + 2);
       if(id & INDEX) {
         const object = id & ~INDEX;
         if(!indexes.has(object)) indexes.set(object, new Map());
         const spans = indexes.get(object);
+        if(span === 0) headers.push({ id: object, at });
         // Multiple live indexes for the same span can survive a failed
         // rewrite. There is no generation number to choose between them.
-        spans.set(span, spans.has(span) ? null : at);
+        if(!valid || spans.has(span)) damaged.add(object);
+        spans.set(span, at);
       }
-      else {
+      else if(valid) {
         dataPages.set(at / PAGE, { id, span });
       }
     }
   }
 
   function read(id, spans, size) {
+    if(damaged.has(id)) throw new SpiffsError('Invalid or conflicting SPIFFS indexes.');
     check(size <= dataPages.size * PAYLOAD);
     const data = new Uint8Array(size);
     let index = 0;
@@ -87,9 +94,6 @@ export function listSpiffs(image) {
     for(let span = 0; span * PAYLOAD < size; span++) {
       if(pointer + 2 > spans.get(index) + PAGE) {
         index++;
-        if(spans.get(index) === null) {
-          throw new Error('A file has conflicting SPIFFS indexes. Save the backup and cancel to preserve the original data.');
-        }
         check(spans.get(index) != null);
         pointer = spans.get(index) + NEXT;
       }
@@ -101,26 +105,49 @@ export function listSpiffs(image) {
       data.set(image.subarray(start, start + length), span * PAYLOAD);
       pointer += 2;
     }
+    // A short length field can leave live data beyond the declared end.
+    check(spans.size === index + 1);
+    if(pointer + 2 <= spans.get(index) + PAGE) {
+      check(dataPages.get(word(pointer))?.id !== id);
+    }
     return data;
   }
 
-  const files = [];
-  const names = new Set();
-  for(const [id, spans] of indexes) {
-    const header = spans.get(0);
-    check(header != null && image[header + 12] === 1);
+  // Without a readable name we can't rule out damage to a critical file.
+  for(const spans of indexes.values()) check(spans.has(0));
+  const files = new Map();
+  for(const { id, at: header } of headers) {
     const raw = image.subarray(header + NAME, header + NAME + NAME_LENGTH);
     const end = raw.indexOf(0);
     check(end > 0);
     const name = decoder.decode(raw.subarray(0, end));
-    check(name.startsWith('/') && !names.has(name));
-    names.add(name);
+    check(name.startsWith('/'));
+    if(image[header + 12] !== 1 || files.has(name)) damaged.add(id);
 
     const stored = view.getUint32(header + 8, true);
     const size = stored === 0xffffffff ? 0 : stored; // newly created empty file
-    files.push({ name, size, read: () => read(id, spans, size) });
+    files.set(name, { name, size, read: () => read(id, indexes.get(id), size) });
   }
-  return files;
+  return [...files.values()];
+}
+
+// Only isolate known per-file format errors. A failed directory scan or
+// an unexpected runtime error must still stop the entire migration.
+export function recoverSpiffs(image) {
+  const files = [];
+  const damaged = [];
+  for(const entry of listSpiffs(image)) {
+    try {
+      const data = entry.read();
+      check(data.length === entry.size);
+      files.push({ name: entry.name, data });
+    }
+    catch(e) {
+      if(!(e instanceof SpiffsError)) throw e;
+      damaged.push(entry.name);
+    }
+  }
+  return { files, damaged };
 }
 
 export function readSpiffs(image) {

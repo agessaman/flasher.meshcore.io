@@ -14,7 +14,7 @@
        cached by the CDN/browser (GitHub Pages + Cloudflare cache assets for
        hours). -->
   <link href="/css/flasher.css?v=20260930a" rel="stylesheet">
-  <script type="module" src="/flasher.js?v=20261219a"></script>
+  <script type="module" src="/flasher.js?v=20261219b"></script>
 </head>
 
 <body class="dark">
@@ -127,9 +127,13 @@
           <h6>Storage layout change</h6>
           <p v-if="migration.reason"><strong>Can't keep your data.</strong> {{ migration.reason }} Nothing was written.</p>
           <p v-else>
-            You can keep your identity, passwords, settings, and contacts.
+            You can keep your identity and preferences.
             The device will rebuild its advert cache.
             <span v-if="migration.stock">Stock MeshCore skips MQTT settings.</span>
+          </p>
+          <p v-for="name in migration.damaged" :key="name" role="alert">
+            <strong>{{ name }} is damaged and will not be kept.</strong>
+            <span v-if="name === '/contacts3' && !migration.reason">Your radio will start with an empty contact list.</span>
           </p>
           <template v-if="migration.url">
             <p>Save a backup before flashing. It contains your node's <strong>private key</strong> and passwords. Keep it private.</p>

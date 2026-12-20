@@ -5,7 +5,7 @@ import { configName } from './site.js';
 import { assetUrl, findFreshFeedUrl, firmwareHashFromConfig, withFirmwareHash } from './firmware-url.js';
 import { bytesToBinaryString, delay } from './util.js?v=20261219a';
 import { flashMd5 } from './flash-md5.js';
-import { APP_ADDRESS, prepareEsp32Flash } from './repartition.js';
+import { APP_ADDRESS, prepareEsp32Flash } from './repartition.js?v=20261219b';
 
 async function fetchCurrentFirmwareHash() {
   try {

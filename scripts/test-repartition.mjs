@@ -1,14 +1,27 @@
 // node scripts/test-repartition.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { ESPLoader } from '../lib/esp32.js';
+import { compile } from '../lib/vue.min.js';
 import { flashMd5 } from '../js/flash-md5.js';
 import { hasMergedLayout, parsePartitions, rebuildStorage } from '../js/repartition.js';
 import { readSpiffs, writeSpiffs } from '../js/spiffs.js';
 
 globalThis.location = { host: 'localhost', search: '' };
 const { flashEsp32, writeEsp32, pickFlashFile, esp32Address } = await import('../js/flash.js');
+
+// Render the actual review in Node so an omitted warning or a misplaced
+// Keep button is caught even when the planner returns the right files.
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const article = html.match(/<article v-else-if="migration">[\s\S]*?<\/article>/)[0];
+const renderReview = compile(article.replace('v-else-if', 'v-if'), { decodeEntities: s => s });
+function visibleText(node) {
+  if(typeof node === 'string') return node;
+  if(Array.isArray(node)) return node.map(visibleText).join(' ');
+  return node?.children ? visibleText(node.children) : '';
+}
 
 const digest = bytes => createHash('md5').update(bytes).digest();
 for(const n of [0, 1, 55, 56, 63, 64, 65, 256, 0xc00, 0x360000]) {
@@ -117,9 +130,15 @@ async function run(from, to, options = {}) {
   const written = await writeEsp32(loader, image, {
     eraseAll: false, paired: true, address: 0, ...options,
     onProgress: n => progress.push(n),
-    async review({ backup, reason }) {
+    async review({ backup, reason, damaged }) {
       events.push('review');
       assert.equal(loader.writes, undefined);
+      assert.deepEqual(damaged, options.damaged ?? []);
+      const text = visibleText(renderReview({ migration: { reason, damaged, url: backup && 'blob:mock' } }, []));
+      assert.equal(text.includes('Keep my data'), !reason);
+      assert.equal(text.includes('Download raw backup'), !!backup);
+      for(const name of damaged) assert.ok(text.includes(name + ' is damaged and will not be kept.'));
+      if(!reason && damaged.includes('/contacts3')) assert.match(text, /empty contact list/);
       if(options.reason) assert.match(reason, options.reason);
       else assert.equal(reason, undefined);
       if(options.noBackup) assert.equal(backup, undefined);
@@ -174,8 +193,40 @@ assert.equal((await run(stock, min, { raw: tooBig, reason: /75%/, action: 'erase
 for(const badDigest of [0x8000, min.offset]) {
   await assert.rejects(run(min, stock, { badDigest }), /verification failed/);
 }
-assert.throws(() => rebuildStorage(writeSpiffs(Array.from({ length: 350 }, (_, i) =>
-  ({ name: '/' + i, data: new Uint8Array() })), stock.size), min.size), /75%/);
+assert.match(rebuildStorage(writeSpiffs(Array.from({ length: 350 }, (_, i) =>
+  ({ name: '/' + i, data: new Uint8Array() })), stock.size), min.size).reason, /75%/);
+
+// Duplicate the contacts continuation page in an unused block, as can
+// happen after a failed rewrite on a nearly full filesystem.
+const conflict = writeSpiffs(files, min.size);
+const view = new DataView(conflict.buffer);
+const continuation = Array.from({ length: 512 }, (_, p) => p).find(p =>
+  p % 16 && view.getUint16(p * 256, true) === 0x8002 && view.getUint16(p * 256 + 2, true) === 1);
+assert.ok(continuation);
+conflict.copyWithin(511 * 256, continuation * 256, (continuation + 1) * 256);
+view.setUint16(31 * 4096 + 28, 0x8002, true);
+const partial = await run(min, companion, { raw: conflict, damaged: ['/contacts3'] });
+assert.equal(partial.erase, false);
+assert.deepEqual(readSpiffs(partial.writes.at(-1).bytes),
+  files.filter(f => !['/contacts3', '/bl/hash'].includes(f.name)));
+
+// Corrupt two independent files. Even a huge bogus length must not
+// count against the space available to the remaining files.
+const mixed = writeSpiffs([files[5], files[6], files[0]], min.size);
+const mixedView = new DataView(mixed.buffer);
+mixedView.setUint32(256 + 8, 0xfffffffe, true);
+mixedView.setUint16(3 * 256 + 49, 0xffff, true);
+const recovered = await run(min, companion, { raw: mixed, damaged: ['/acl', '/web_auth'] });
+assert.deepEqual(readSpiffs(recovered.writes.at(-1).bytes), [files[0]]);
+
+for(const critical of [files[0], files[4]]) {
+  const raw = writeSpiffs([critical, files[1]], min.size);
+  new DataView(raw.buffer).setUint16(256 + 49, 0xffff, true);
+  const blocked = await run(min, companion, {
+    raw, damaged: [critical.name], reason: /identity or preferences/, action: 'keep',
+  });
+  assert.equal(blocked.writes, undefined);
+}
 
 // Exercise the actual bundled readFlash and compressed writeFlash loops.
 // Simulate the stub's acknowledgments, trailing digest and MD5 responses.
