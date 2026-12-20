@@ -1,5 +1,5 @@
 import { flashMd5, hex } from './flash-md5.js';
-import { hasSpiffsMagic, recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219c';
+import { hasSpiffsMagic, recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219d';
 import { SECTOR, TABLE, TABLE_SIZE, parsePartitions, appUpdate, mergedFirmware } from './esp-image.js';
 export { APP_ADDRESS, parsePartitions } from './esp-image.js';
 
@@ -42,6 +42,51 @@ async function readVerified(loader, offset, size, progress) {
 const IDENTITY = '/identity/_main.id';
 const PREFS = ['/prefs.json', '/com_prefs', '/node_prefs', '/new_prefs'];
 
+// MeshCore writes prefs with bare keys, so check its structure instead of using JSON.parse.
+export function wellFormedPrefs(bytes) {
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).trim(); }
+  catch { return false; }
+  let i = 0;
+  const ws = () => { while(i < text.length && /\s/.test(text[i])) i++; };
+  const string = () => {
+    for(i++; i < text.length; i++) {
+      if(text[i] === '\\') i++;
+      else if(text[i] === '"') { i++; return true; }
+    }
+    return false;
+  };
+  const key = () => {
+    if(text[i] === '"') return string();
+    const start = i;
+    while(i < text.length && /[A-Za-z0-9_.\-]/.test(text[i])) i++;
+    return i > start;
+  };
+  const value = depth => {
+    ws();
+    if(text[i] === '{') return object(depth + 1);
+    if(text[i] === '"') return string();
+    const start = i;
+    while(i < text.length && /[A-Za-z0-9_.+\-]/.test(text[i])) i++;
+    return i > start;
+  };
+  const object = depth => {
+    if(depth > 16 || text[i] !== '{') return false;
+    i++; ws();
+    if(text[i] === '}') { i++; return true; }
+    for(;;) {
+      ws();
+      if(!key()) return false;
+      ws();
+      if(text[i++] !== ':' || !value(depth)) return false;
+      ws();
+      if(text[i] === '}') { i++; return true; }
+      if(text[i++] !== ',') return false;
+    }
+  };
+  return object(0) && i === text.length;
+}
+
 export function rebuildStorage(raw, size, stock) {
   const { files: recovered, damaged } = recoverSpiffs(raw);
   const critical = damaged.find(name => name === IDENTITY || PREFS.includes(name));
@@ -59,11 +104,8 @@ export function rebuildStorage(raw, size, stock) {
   for(const file of prefs) {
     if(!file.data.length) return { damaged: [...damaged, file.name], reason: `${file.name} is empty.` };
     if(file.name !== '/prefs.json') continue;
-    try {
-      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file.data));
-    }
-    catch {
-      return { damaged: [...damaged, file.name], reason: '/prefs.json is not valid JSON.' };
+    if(!wellFormedPrefs(file.data)) {
+      return { damaged: [...damaged, file.name], reason: '/prefs.json is unreadable.' };
     }
   }
   const files = recovered.filter(f => !f.name.startsWith('/bl/') && !(stock && f.name === '/mqtt.json'));

@@ -83,7 +83,8 @@ const files = [
   ['/identity/_main.id', 96], ['/contacts3', 31464], ['/bl/hash', 110], ['/mqtt.json', 1238],
   ['/prefs.json', 543], ['/acl', 33], ['/web_auth', 13], ['/bl2/keep', 15],
 ].map(([name, n]) => ({ name, data: Uint8Array.from({ length: n }, (_, i) => i * 13) }));
-files[4].data = new TextEncoder().encode(JSON.stringify({ name: 'test', settings: 'a'.repeat(500) }));
+// MeshCore's serializer writes bare keys, which strict JSON rejects.
+files[4].data = new TextEncoder().encode(`{name:"test",radio:{freq:910.525,sf:7},custom:{note:"${'a'.repeat(480)}"}}`);
 
 function blockedBy(source) {
   const result = rebuildStorage(writeSpiffs(source, min.size), companion.size);
@@ -94,7 +95,7 @@ assert.match(blockedBy([files[4]]), /identity.*missing/);
 for(const n of [0, 95, 97]) {
   assert.match(blockedBy([{ name: files[0].name, data: new Uint8Array(n) }, files[4]]), /96 bytes/);
 }
-assert.match(blockedBy([files[0], { name: '/prefs.json', data: Uint8Array.of(123) }]), /valid JSON/);
+assert.match(blockedBy([files[0], { name: '/prefs.json', data: Uint8Array.of(123) }]), /unreadable/);
 for(const name of ['/com_prefs', '/node_prefs', '/new_prefs']) {
   const legacy = { name, data: Uint8Array.of(1) };
   assert.match(blockedBy([legacy]), /identity.*missing/);
