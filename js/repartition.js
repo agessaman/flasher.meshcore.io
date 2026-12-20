@@ -1,5 +1,5 @@
 import { flashMd5, hex } from './flash-md5.js';
-import { hasSpiffsMagic, recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219b';
+import { hasSpiffsMagic, recoverSpiffs, spiffsUsage, writeSpiffs } from './spiffs.js?v=20261219c';
 import { SECTOR, TABLE, TABLE_SIZE, parsePartitions, appUpdate, mergedFirmware } from './esp-image.js';
 export { APP_ADDRESS, parsePartitions } from './esp-image.js';
 
@@ -104,7 +104,7 @@ export async function prepareEsp32Flash(loader, image, {
   const limit = await loader.getFlashSize() * 1024; // bundled loader reports KiB
   if(!limit) throw new Error('Could not confirm flash capacity. Nothing was written.');
   if(pending) return resumeMigration(loader, limit, mac, pending, review);
-  if(address && eraseAll) throw new Error(MERGED_REQUIRED);
+  if(address !== 0 && eraseAll) throw new Error(MERGED_REQUIRED);
   const target = address === 0 ? mergedFirmware(image, loader.chip, limit) : null;
   const erase = { eraseAll: true, fileArray: [{ address: 0, data: image }] };
   if(eraseAll) return erase;

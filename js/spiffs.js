@@ -62,8 +62,7 @@ export function listSpiffs(image) {
   const damaged = new Set();
   const dataPages = new Map();
 
-  // Rewrites relocate pages. Follow only live lookup entries, then use
-  // the object's own index to find each data span in logical order.
+  // Cross-check live headers and lookup entries before following the object's own index.
   for(let block = 0; block < count; block++) {
     const base = block * BLOCK;
     check(word(base + PAGE - 4) === magic(count, block));

@@ -6,7 +6,7 @@ import { assetUrl, findFreshFeedUrl, firmwareHashFromConfig, withFirmwareHash } 
 import { bytesToBinaryString, delay } from './util.js?v=20261219a';
 import { flashMd5 } from './flash-md5.js';
 import { pendingMigrations } from './migration-store.js';
-import { APP_ADDRESS, prepareEsp32Flash } from './repartition.js?v=20261219b';
+import { APP_ADDRESS, prepareEsp32Flash } from './repartition.js?v=20261219c';
 
 async function fetchCurrentFirmwareHash() {
   try {
@@ -97,8 +97,8 @@ async function checkChip(loader, chip) {
 
 export async function writeEsp32(loader, image, options) {
   const migrations = options.migrations ?? pendingMigrations;
-  const mac = (await loader.chip.readMac(loader)).toLowerCase();
-  if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac) || mac === '00:00:00:00:00:00') {
+  const mac = (await loader.chip.readMac(loader))?.toLowerCase();
+  if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(mac) || mac === '00:00:00:00:00:00' || mac === 'ff:ff:ff:ff:ff:ff') {
     throw new Error('Could not identify the device. Nothing was written.');
   }
   const pending = await migrations.get(mac);

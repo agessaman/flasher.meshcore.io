@@ -263,6 +263,10 @@ for(const failed of originalPlan) {
   assert.equal(saved.offset, companion.offset);
   assert.equal(saved.size, companion.size);
   assert.deepEqual(Buffer.from(saved.rebuilt), originalPlan.at(-2).bytes);
+  const invalid = new Map([[mac, { ...saved, offset: 0x9000 }]]);
+  await assert.rejects(run(companion, companion, {
+    migrations: invalid, noRead: true, noWrite: true, action: 'resume',
+  }), /inconsistent/);
   const restarted = new Map([[mac, saved]]);
   const other = await run(min, min, { migrations: restarted, mac: '01:23:45:67:89:ab' });
   assert.deepEqual(other.events, update.events);
@@ -282,6 +286,9 @@ for(const failed of originalPlan) {
 await assert.rejects(run(min, companion, {
   migrations: { get() {}, async set() { throw new Error('quota exceeded'); } }, noWrite: true,
 }), /quota exceeded/);
+for(const mac of ['00:00:00:00:00:00', 'ff:ff:ff:ff:ff:ff', 'unknown']) {
+  await assert.rejects(run(min, min, { mac, noRead: true, noWrite: true }), /identify the device/);
+}
 
 const gaps = {
   ...min, slot: 0x170000, nvsSize: 0x3000, ota: 0xc000,
@@ -304,6 +311,7 @@ for(const options of [{ image: both }, { address: 0x10000 }]) {
   ]);
 }
 await assert.rejects(run(min, min, { address: 0x10000, eraseAll: true }), /merged image/);
+await assert.rejects(run(min, min, { address: undefined, eraseAll: true }), /merged image/);
 await assert.rejects(run(min, min, { address: 0x10000, image: espImage(min.slot + 16) }), /too large/);
 await assert.rejects(run(min, min, { address: 0x10000, image: espImage().fill(0, 0, 1) }), /Invalid/);
 for(const eraseAll of [true, false]) {
