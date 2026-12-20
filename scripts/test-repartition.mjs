@@ -458,6 +458,101 @@ assert.deepEqual(rates, [115200, 921600]);
 assert.equal(port.readable, null);
 console.log('ok: partition tables, file policy, capacity, backup, cancellation, bundled reads, writes and verification');
 
+// Exercise the bundled baud transition and stream locks without a serial device.
+async function testRetry(fault) {
+  const migrations = new Map();
+  const rates = [];
+  const writes = [];
+  const reads = [];
+  const notices = [];
+  let connects = 0;
+  let released = false;
+  const serial = {
+    getInfo: () => ({}),
+    async setSignals() {},
+    async open({ baudRate }) {
+      rates.push(baudRate);
+      if(baudRate === 921600 && ['reopen', 'both'].includes(fault)) throw new Error('fast reopen failed');
+      if(connects === 2 && fault === 'both') throw new Error('slow reopen failed');
+      this.readable = new ReadableStream();
+      this.writable = new WritableStream({
+        write(bytes) {
+          assert.deepEqual([...bytes], [192, 1, 219, 220, 192]);
+          if(baudRate === 921600 && ['writer', 'twice'].includes(fault)) throw new Error('fast write failed');
+          if(baudRate === 115200 && fault === 'twice') throw new Error('slow write failed');
+        },
+      });
+    },
+    async close() {
+      assert.equal(this.readable.locked, false);
+      assert.equal(this.writable.locked, false);
+      this.readable = this.writable = null;
+      if(fault === 'cleanup') throw new Error('cleanup failed');
+    },
+  };
+  const attempt = flashEsp32(serial, new Blob([merged(companion)]), {
+    ...opts, migrations, terminal: { clean() {}, writeLine() {} },
+    onRetry: message => notices.push(message),
+    onLoader(l) {
+      if(!l) {
+        released = true;
+        return;
+      }
+      connects++;
+      l.chip = connects === 2 && fault === 'swap' ? { ...chip, readMac: async () => 'aa:aa:aa:aa:aa:aa' } : chip;
+      l.main = async () => {
+        await l.transport.connect(115200);
+        if(fault === 'cleanup') throw new Error('initial connection failed');
+      };
+      l.flashId = l.after = async () => {};
+      l.getFlashSize = async () => 4096;
+      l.command = async () => {
+        if(fault === 'command') throw new Error('baud command failed');
+      };
+      l.readFlash = async (offset, size) => {
+        reads.push([offset, l.baudrate]);
+        if(fault === 'table' && connects === 1) throw new Error('failed table read');
+        const data = offset === 0x8000 ? table(min) : writeSpiffs(files, size);
+        const hash = digest(data);
+        if(['digest', 'swap'].includes(fault) && l.baudrate === 921600) hash[0] ^= 1;
+        l.transport.read = async function*() { yield hash; };
+        return data;
+      };
+      l.writeFlash = async ({ fileArray }) => {
+        assert.ok(migrations.has(mac));
+        assert.deepEqual(fileArray.map(f => f.address), originalPlan.map(f => f.address));
+        writes.push(l.baudrate);
+        await l.transport.write(Uint8Array.of(1, 192));
+      };
+    },
+  });
+  if(fault === 'cleanup') await assert.rejects(attempt, /initial connection failed/);
+  else if(fault === 'both') await assert.rejects(attempt, /fast reopen failed.*slow reopen failed/);
+  else if(fault === 'swap') await assert.rejects(attempt, /device changed/);
+  else if(fault === 'twice') await assert.rejects(attempt, /slow write failed/);
+  else assert.equal(await attempt, true);
+  assert.equal(released, true);
+  assert.equal(serial.readable, null);
+  assert.equal(migrations.size, fault === 'twice' ? 1 : 0);
+  if(fault === 'cleanup') return;
+  assert.equal(connects, 2);
+  assert.deepEqual(notices, ['Retrying at a slower speed']);
+  assert.deepEqual(rates, ['command', 'table'].includes(fault) ? [115200, 115200] : [115200, 921600, 115200]);
+  if(['swap', 'both'].includes(fault)) assert.deepEqual(writes, []);
+  else if(['writer', 'twice'].includes(fault)) {
+    assert.deepEqual(writes, [921600, 115200]);
+    assert.deepEqual(reads, [[0x8000, 115200], [min.offset, 921600]]);
+  }
+  else {
+    assert.deepEqual(writes, [115200]);
+    assert.deepEqual(reads.at(-1), [min.offset, 115200]);
+  }
+}
+for(const fault of ['command', 'reopen', 'both', 'table', 'digest', 'swap', 'writer', 'twice', 'cleanup']) {
+  await testRetry(fault);
+}
+console.log('ok: slow retry, device identity, error reporting and transport locks');
+
 // Hold the download open and drive the actual Vue setup with a mock serial picker.
 const { registerHooks } = await import('node:module');
 const hooks = registerHooks({

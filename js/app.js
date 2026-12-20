@@ -365,6 +365,10 @@ export function createSetup(config) {
             ...selection,
             review: reviewMigration,
             onVerified: releaseBackup,
+            onRetry: message => {
+              flashing.phase = message;
+              flashing.percent = 0;
+            },
             onReadProgress: fraction => {
               flashing.phase = 'Backing up data...';
               flashing.percent = Math.floor(fraction * 99);

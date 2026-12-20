@@ -99,7 +99,7 @@ const MERGED_REQUIRED = 'Erasing requires a merged image with a bootloader and p
 
 // A failed conversion must never turn into an automatic wipe.
 export async function prepareEsp32Flash(loader, image, {
-  address, eraseAll, paired, stock, review, onReadProgress, mac, pending,
+  address, eraseAll, paired, stock, review, onReadProgress, mac, pending, retrySlow,
 }) {
   const limit = await loader.getFlashSize() * 1024; // bundled loader reports KiB
   if(!limit) throw new Error('Could not confirm flash capacity. Nothing was written.');
@@ -109,13 +109,31 @@ export async function prepareEsp32Flash(loader, image, {
   const erase = { eraseAll: true, fileArray: [{ address: 0, data: image }] };
   if(eraseAll) return erase;
 
-  const table = await readVerified(loader, TABLE, TABLE_SIZE);
+  let slow = false;
+  async function read(offset, size, backup = false) {
+    const progress = backup ? onReadProgress : undefined;
+    try {
+      if(backup && !slow) {
+        loader.baudrate = 921600;
+        await loader.changeBaud();
+      }
+      return await readVerified(loader, offset, size, progress);
+    }
+    catch(e) {
+      if(slow || !retrySlow) throw e;
+      slow = true;
+      loader = await retrySlow(e);
+      return readVerified(loader, offset, size, progress);
+    }
+  }
+
+  const table = await read(TABLE, TABLE_SIZE);
   const current = parsePartitions(table, limit);
   const previous = dataPartition(current, 0x82);
 
   async function keepStorage(fileArray) {
     if(previous && !previous.flags) {
-      const block = await readVerified(loader, previous.offset, SECTOR);
+      const block = await read(previous.offset, SECTOR);
       if(hasSpiffsMagic(block, previous.size)) return { eraseAll: false, fileArray };
     }
     const action = await review({ mac, warning: true, appOnly: !target, damaged: [] });
@@ -152,9 +170,7 @@ export async function prepareEsp32Flash(loader, image, {
   let rebuilt;
   if(previous && !previous.flags) {
     onReadProgress?.(0);
-    loader.baudrate = 921600;
-    await loader.changeBaud();
-    const raw = await readVerified(loader, previous.offset, previous.size, onReadProgress);
+    const raw = await read(previous.offset, previous.size, true);
     backup = rawBackup([table, raw]);
     if(!reason) {
       try {

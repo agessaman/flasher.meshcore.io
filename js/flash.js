@@ -103,11 +103,29 @@ export async function writeEsp32(loader, image, options) {
   }
   const pending = await migrations.get(mac);
   if(!pending && options.chip) await checkChip(loader, options.chip);
-  const plan = await prepareEsp32Flash(loader, image, { ...options, mac, pending });
+  let retried = false;
+  async function retrySlow(error) {
+    if(retried || !options.reconnect) throw error;
+    retried = true;
+    options.onRetry?.('Retrying at a slower speed');
+    try {
+      const next = await options.reconnect();
+      if((await next.chip.readMac(next)).toLowerCase() !== mac ||
+         next.chip.IMAGE_CHIP_ID !== loader.chip.IMAGE_CHIP_ID) {
+        throw new Error('The connected device changed.');
+      }
+      loader = next;
+      return loader;
+    }
+    catch(e) {
+      throw new Error(`${error.message} Reconnection failed: ${e.message}`, { cause: error });
+    }
+  }
+  const plan = await prepareEsp32Flash(loader, image, { ...options, mac, pending, retrySlow });
   if(!plan) return false;
   if(plan.migration) await migrations.set(mac, plan.migration);
   const fileArray = plan.fileArray.map(({ address, data }) => ({ address, data: bytesToBinaryString(data) }));
-  await loader.writeFlash({
+  const write = () => loader.writeFlash({
     compress: true,
     eraseAll: plan.eraseAll,
     flashSize: 'keep',
@@ -118,62 +136,96 @@ export async function writeEsp32(loader, image, options) {
     // Reserve completion for the final checksum and reset.
     reportProgress: (i, written, total) => options.onProgress(99 * (i + written / total) / fileArray.length),
   });
+  try {
+    await write();
+  }
+  catch(e) {
+    if(loader.baudrate !== 921600) throw e;
+    await retrySlow(e);
+    await write();
+  }
   if(pending || plan.migration) await migrations.delete(mac);
   options.onVerified?.(mac);
   return true;
 }
 
-// The bundled Transport cancels its reader but waits for the lock to
-// disappear before closing. Release it on both baud changes and exit.
+// The bundled transport can strand a lock when either stream fails.
 class FlashTransport extends Transport {
-  async waitForUnlock(delay) {
-    this.reader?.releaseLock();
-    await super.waitForUnlock(delay);
+  async write(bytes) {
+    const writer = this.device.writable.getWriter();
+    try {
+      await writer.write(this.slipWriter(bytes));
+    }
+    finally {
+      writer.releaseLock();
+    }
+  }
+
+  async disconnect() {
+    if(!this.device.readable && !this.device.writable && !this.reader) return;
+    try {
+      await this.reader?.cancel();
+    }
+    finally {
+      this.reader?.releaseLock();
+      this.reader = undefined;
+      await this.device.close();
+    }
   }
 }
 
 export async function flashEsp32(port, data, options) {
   const { terminal, onProgress, onLoader } = options;
-  const transport = new FlashTransport(port);
-  const loader = new ESPLoader({
-    transport,
-    terminal,
-    baudrate: 115200,
-    romBaudrate: 115200,
-    serialOptions: { bufferSize: 1024 * 1024 },
-    enableTracing: false,
-  });
-  loader.hr = new HardReset(transport);
-  onLoader?.(loader);
+  let loader;
 
-  try {
+  async function connect() {
+    const transport = new FlashTransport(port);
+    loader = new ESPLoader({
+      transport,
+      terminal,
+      baudrate: 115200,
+      romBaudrate: 115200,
+      serialOptions: { bufferSize: 1024 * 1024 },
+      enableTracing: false,
+    });
+    loader.hr = new HardReset(transport);
+    onLoader?.(loader);
     await loader.main();
     await loader.flashId();
+    return loader;
   }
-  catch(e) {
-    console.error(e);
-    throw new Error(`Failed to initialize. Did you place the device into firmware download mode? Detail: ${e}`);
+
+  async function reconnect() {
+    await loader.transport.disconnect();
+    return connect();
   }
 
   let written;
+  let failure;
+  let initialized = false;
   try {
-    written = await writeEsp32(loader, new Uint8Array(await data.arrayBuffer()), options);
+    await connect();
+    initialized = true;
+    const image = new Uint8Array(await data.arrayBuffer());
+    written = await writeEsp32(loader, image, { ...options, reconnect });
     if(written) await delay(100);
     await loader.after('hard_reset');
     await delay(100);
+    await pulseRts(loader.transport);
   }
   catch(e) {
-    throw new Error(`ESP32 flashing failed: ${e}`);
+    failure = initialized ? e : new Error(`Failed to initialize. Did you place the device into firmware download mode? Detail: ${e}`);
   }
   finally {
     try {
-      await pulseRts(transport);
+      await loader?.transport.disconnect();
     }
-    finally {
-      await transport.disconnect();
-      onLoader?.(null);
+    catch(e) {
+      failure ??= e;
     }
+    onLoader?.(null);
   }
+  if(failure) throw new Error(`ESP32 flashing failed: ${failure}`, { cause: failure });
   if(written) onProgress(100);
   return written;
 }
