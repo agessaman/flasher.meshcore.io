@@ -36,16 +36,17 @@ const min = { slot: 0x1e0000, offset: 0x3d0000, size: 0x20000 };
 const companion = { slot: 0x1c0000, offset: 0x390000, size: 0x60000 };
 const station = { slot: 0x640000, offset: 0xc90000, size: 0x360000 };
 
-function table({ slot, offset, size, nvsSize = 0x5000 }, checksum = true) {
+function table({ slot, offset, size, nvsSize = 0x5000, ota = 0xe000, extra = [] }, checksum = true) {
   const buf = Buffer.alloc(0xc00, 0xff);
   let i = 0;
   for(const [type, subtype, address, length, label] of [
     [1, 2, 0x9000, nvsSize, 'nvs'],
-    [1, 0, 0xe000, 0x2000, 'otadata'],
+    [1, 0, ota, 0x2000, 'otadata'],
     [0, 16, 0x10000, slot, 'app0'],
     [0, 17, 0x10000 + slot, slot, 'app1'],
     [1, 0x82, offset, size, 'spiffs'],
     [1, 3, offset + size, 0x10000, 'coredump'],
+    ...extra,
   ]) {
     buf.fill(0, i, i + 32);
     buf.set([0xaa, 0x50, type, subtype], i);
@@ -66,6 +67,7 @@ assert.equal(parsePartitions(table(station))[4].offset, 0xc90000);
 assert.throws(() => parsePartitions(table(min).subarray(1)), /Incomplete/);
 assert.throws(() => parsePartitions(table(min).fill(0, 0, 2)), /Invalid/);
 assert.throws(() => parsePartitions(table(min).fill(0, 12, 15)), /checksum/);
+assert.throws(() => parsePartitions(table(min).fill(0, 224, 225)), /terminator/);
 assert.throws(() => parsePartitions(table({ ...min, offset: 0x300000 })), /overlapping/);
 assert.throws(() => parsePartitions(table(station), 0x400000), /large/);
 assert.deepEqual(parsePartitions(Buffer.alloc(0xc00, 0xff)), []);
@@ -102,24 +104,36 @@ for(const name of ['/com_prefs', '/node_prefs', '/new_prefs']) {
   assert.match(rebuildStorage(raw, companion.size).reason, /preferences/);
 }
 
+const chip = { BOOTLOADER_FLASH_OFFSET: 0, IMAGE_CHIP_ID: 9 };
+function espImage(size = 0x2000) {
+  const bytes = Buffer.alloc(size, 0x86);
+  bytes.fill(0, 0, 32);
+  bytes.set([0xe9, 1]);
+  bytes.writeUInt16LE(chip.IMAGE_CHIP_ID, 12);
+  bytes[23] = 1;
+  bytes.writeUInt32LE(size - 32 - 16 - 32, 28);
+  return bytes;
+}
 function merged(layout, padded) {
   const image = Buffer.alloc(padded ? layout.offset + layout.size : 0x12000, 0xff);
   image.set(table(layout), 0x8000);
-  image[0] = image[0x10000] = 0xe9;
-  image.fill(0x86, 0x10001, 0x12000);
+  image.set(espImage(), 0);
+  image.set(espImage(), 0x10000);
   return image;
 }
 
 assert.equal(await hasMergedLayout(new Blob([merged(companion)])), true);
+assert.equal(await hasMergedLayout(new Blob([merged(companion).subarray(0, 0x10000)])), true);
 assert.equal(await hasMergedLayout(new Blob([merged(companion, true).subarray(0x10000)])), false);
 
 async function run(from, to, options = {}) {
-  const image = options.image ?? merged(to, options.padded);
+  const image = options.image ?? (options.address ? espImage() : merged(to, options.padded));
   const before = options.table ?? table(from);
   const raw = options.raw ?? writeSpiffs(files, from.size);
   const events = [];
   const progress = [];
   const loader = {
+    chip,
     getFlashSize: async () => 16384,
     async changeBaud() {
       assert.equal(this.baudrate, 921600);
@@ -181,25 +195,65 @@ for(const [from, to, isStock] of [
   const reads = Array.from({ length: Math.ceil(from.size / 0x20000) }, (_, i) => from.offset + i * 0x20000);
   assert.deepEqual(events, [0x8000, 'baud', ...reads, 'review', 'write']);
   assert.equal(erase, false);
-  assert.deepEqual(writes.map(w => w.address), [0, 0xe000, to.offset]);
-  assert.equal(writes[0].bytes.length, 0x9000);
-  assert.deepEqual(writes[0].bytes.subarray(0x8000, 0x8c00), table(to));
-  assert.equal(writes[1].bytes.length + 0xe000, padded ? to.offset : 0x12000);
-  assert.equal(writes[2].bytes.length, to.size);
-  assert.deepEqual(readSpiffs(writes[2].bytes), files.filter(f =>
+  const overlap = to.offset < from.offset + from.size && from.offset < to.offset + to.size;
+  assert.deepEqual(writes.map(w => w.address), overlap
+    ? [0x10000, 0xe000, 0, to.offset, 0x8000] : [to.offset, 0x10000, 0xe000, 0, 0x8000]);
+  const at = address => writes.find(w => w.address === address).bytes;
+  assert.equal(at(0).length, 0x8000);
+  assert.deepEqual(at(0x8000).subarray(0, 0xc00), table(to));
+  assert.equal(at(0x8000).length, 4096);
+  assert.deepEqual(at(0x10000), espImage());
+  assert.deepEqual(at(0xe000), Buffer.alloc(0x2000, 0xff));
+  assert.equal(at(to.offset).length, to.size);
+  assert.deepEqual(readSpiffs(at(to.offset)), files.filter(f =>
     !f.name.startsWith('/bl/') && !(isStock && f.name === '/mqtt.json')));
 }
 
 const update = await run(min, min);
 assert.deepEqual(update.events, [0x8000, 'write']);
-assert.deepEqual(update.writes.map(w => w.address), [0x10000]);
-assert.deepEqual((await run(min, min, { paired: false, padded: true })).writes.map(w => w.address), [0, 0xe000]);
-assert.deepEqual((await run(min, stock, { address: 0x10000 })).events, ['write']);
+assert.deepEqual(update.writes.map(w => w.address), [0x10000, 0xe000]);
+assert.deepEqual((await run(min, min, { paired: false, padded: true })).writes.map(w => w.address), [0x10000, 0xe000, 0, 0x8000]);
+assert.deepEqual((await run(min, stock, { address: 0x10000 })).events, [0x8000, 'write']);
 assert.deepEqual((await run(min, stock, { eraseAll: true })).events, ['write']);
 const erased = await run(min, stock, { action: 'erase' });
 assert.equal(erased.erase, true);
 assert.deepEqual(erased.writes, [{ address: 0, bytes: merged(stock) }]);
 assert.equal((await run(min, stock, { action: 'cancel' })).writes, undefined);
+
+const gaps = {
+  ...min, slot: 0x170000, nvsSize: 0x3000, ota: 0xc000,
+  extra: [[1, 4, 0xe000, 0x1000, 'nvs_keys'], [1, 1, 0xf000, 0x1000, 'phy_init'],
+    [1, 0x81, 0x300000, 0x10000, 'fat']],
+};
+const both = merged(gaps, true);
+both.fill(0xaa, 0x9000, 0x10000);
+both.fill(0xaa, 0x300000, 0x310000);
+both.set(espImage(), 0x180000);
+const bounded = await run(gaps, gaps, { paired: false, image: both });
+assert.deepEqual(bounded.writes.map(w => [w.address, w.bytes.length]), [
+  [0x10000, 0x2000], [0x180000, 0x2000], [0xc000, 0x2000], [0, 0x8000], [0x8000, 4096],
+]);
+for(const options of [{ image: both }, { address: 0x10000 }]) {
+  const result = await run(gaps, gaps, options);
+  assert.deepEqual(result.writes, [
+    { address: 0x10000, bytes: espImage() },
+    { address: 0xc000, bytes: Buffer.alloc(0x2000, 0xff) },
+  ]);
+}
+await assert.rejects(run(min, min, { address: 0x10000, eraseAll: true }), /merged image/);
+await assert.rejects(run(min, min, { address: 0x10000, image: espImage(min.slot + 16) }), /too large/);
+await assert.rejects(run(min, min, { address: 0x10000, image: espImage().fill(0, 0, 1) }), /Invalid/);
+for(const eraseAll of [true, false]) {
+  for(const end of [0x10000, 0x10001, 0x1001f, 0x11000, 0x11fff]) {
+    await assert.rejects(run(min, min, { eraseAll, image: merged(min).subarray(0, end) }), /truncated app/);
+  }
+  for(const id of [12, 0x1000c]) {
+    await assert.rejects(run(min, min, { eraseAll, image: merged(min).fill(5, id, id + 1) }), /different chip/);
+  }
+  const malformed = merged(min);
+  malformed.writeUInt32LE(0xffffffff, 0x1001c);
+  await assert.rejects(run(min, min, { eraseAll, image: malformed }), /truncated app/);
+}
 
 const tooBig = writeSpiffs([{ name: '/large', data: new Uint8Array(90000) }], stock.size);
 for(const options of [
@@ -228,7 +282,7 @@ conflict.copyWithin(511 * 256, continuation * 256, (continuation + 1) * 256);
 view.setUint16(31 * 4096 + 28, 0x8002, true);
 const partial = await run(min, companion, { raw: conflict, damaged: ['/contacts3'] });
 assert.equal(partial.erase, false);
-assert.deepEqual(readSpiffs(partial.writes.at(-1).bytes),
+assert.deepEqual(readSpiffs(partial.writes.at(-2).bytes),
   files.filter(f => !['/contacts3', '/bl/hash'].includes(f.name)));
 
 // Corrupt two independent files. Even a huge bogus length must not
@@ -238,7 +292,7 @@ const mixedView = new DataView(mixed.buffer);
 mixedView.setUint32(256 + 8, 0xfffffffe, true);
 mixedView.setUint16(3 * 256 + 49, 0xffff, true);
 const recovered = await run(min, companion, { raw: mixed, damaged: ['/acl', '/web_auth'] });
-assert.deepEqual(readSpiffs(recovered.writes.at(-1).bytes), [files[0]]);
+assert.deepEqual(readSpiffs(recovered.writes.at(-2).bytes), [files[0]]);
 
 for(const critical of [files[0], files[4]]) {
   const raw = writeSpiffs([critical, files[1]], min.size);
@@ -265,7 +319,7 @@ const loader = new ESPLoader({
   terminal: { clean() {}, writeLine() {} },
 });
 loader.IS_STUB = true;
-loader.chip = { BOOTLOADER_FLASH_OFFSET: 0 };
+loader.chip = chip;
 loader.getFlashSize = async () => 4096;
 loader.changeBaud = async () => {};
 loader.checkCommand = async (_, command, params) => {
@@ -294,7 +348,7 @@ loader.flashMd5sum = async (offset, length) => {
 const opts = { address: 0, eraseAll: false, review: async () => 'keep', onProgress() {} };
 assert.ok(await writeEsp32(loader, merged(companion), opts));
 assert.equal(frames.length, 0);
-assert.deepEqual(verified, [0, 0xe000, companion.offset]);
+assert.deepEqual(verified, [0x10000, 0xe000, 0, companion.offset, 0x8000]);
 assert.ok(flash.subarray(0x9000, 0xe000).every(b => b === 0x51));
 assert.deepEqual(readSpiffs(flash.subarray(companion.offset, companion.offset + companion.size)),
   files.filter(f => !f.name.startsWith('/bl/')));
@@ -322,6 +376,7 @@ const cancelled = await flashEsp32(port, new Blob([merged(companion)]), {
   terminal: { clean() {}, writeLine() {} },
   onLoader(l) {
     if(!l) return;
+    l.chip = chip;
     l.main = () => l.transport.connect(115200);
     l.flashId = l.after = async () => {};
     l.getFlashSize = async () => 4096;
