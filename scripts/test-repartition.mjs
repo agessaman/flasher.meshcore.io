@@ -394,3 +394,50 @@ assert.equal(cancelled, false);
 assert.deepEqual(rates, [115200, 921600]);
 assert.equal(port.readable, null);
 console.log('ok: partition tables, file policy, capacity, backup, cancellation, bundled reads, writes and verification');
+
+// Hold the download open and drive the actual Vue setup with a mock serial picker.
+const { registerHooks } = await import('node:module');
+const hooks = registerHooks({
+  resolve(specifier, context, next) {
+    if(specifier.startsWith('/lib/')) return next(new URL('..' + specifier, import.meta.url).href, context);
+    if(specifier === './serial.js') {
+      return { shortCircuit: true, url: 'data:text/javascript,export const serialSupported=true,serialAPI={requestPort:async()=>({})}' };
+    }
+    if(specifier.startsWith('./flash.js?')) {
+      const source = `export * from "${new URL('../js/flash.js', import.meta.url)}";
+        export const flashEsp32 = (...args) => globalThis.mockFlash(...args);`;
+      return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(source) };
+    }
+    return next(specifier, context);
+  },
+});
+const { createSetup } = await import('../js/app.js');
+hooks.deregister();
+location.pathname = '/';
+globalThis.window = { addEventListener() {} };
+globalThis.history = { replaceState() {}, pushState() {} };
+const ui = createSetup({ staticPath: '', role: {} })();
+ui.selected.device = { type: 'esp32', name: 'Mock' };
+ui.selectFirmware({ title: 'Test', version: { v1: { files: [{ type: 'flash-wipe', name: 'test.bin' }] } } });
+const choices = [];
+globalThis.mockFlash = async (port, data, options) => {
+  choices.push(options.eraseAll);
+  await ui.flashDevice();
+  return false;
+};
+for(const wipe of [false, true]) {
+  const pending = Promise.withResolvers();
+  let downloads = 0;
+  globalThis.fetch = () => { downloads++; return pending.promise; };
+  ui.selected.wipe = wipe;
+  const attempt = ui.flashDevice();
+  assert.equal(ui.flashing.active, true);
+  ui.selected.wipe = !wipe;
+  await ui.flashDevice();
+  assert.equal(downloads, 1);
+  pending.resolve(new Response(merged(min)));
+  await attempt;
+  assert.equal(ui.flashing.active, false);
+}
+assert.deepEqual(choices, [false, true]);
+console.log('ok: flash selection is locked across download and device access');

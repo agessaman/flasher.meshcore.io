@@ -201,7 +201,7 @@
           <div v-if="notice" v-html="notice"></div>
           <nav class="version">
             <div class="field label suffix border small">
-              <select v-model="selected.version">
+              <select v-model="selected.version" :disabled="flashing.active">
                 <template v-for="(version, versionName) in selected.firmware.version">
                   <option v-if="version.files.length > 0">{{ versionName }}</option>
                 </template>
@@ -220,20 +220,20 @@
         <ul class="list border" v-if="selected.device.type === 'esp32'">
           <li>
             <label class="radio">
-              <input type="radio" name="storage" v-model="selected.wipe" :value="false">
+              <input type="radio" name="storage" v-model="selected.wipe" :value="false" :disabled="flashing.active">
               <span>Keep my data</span>
             </label>
           </li>
           <li>
             <label class="radio">
-              <input type="radio" name="storage" v-model="selected.wipe" :value="true">
+              <input type="radio" name="storage" v-model="selected.wipe" :value="true" :disabled="flashing.active">
               <span>Erase device</span>
             </label>
           </li>
           <li v-if="selected.wipe">This deletes your identity, passwords, and all other data.</li>
           <li v-else-if="currentVersion?.merged">
             <label class="checkbox">
-              <input type="checkbox" v-model="selected.stock">
+              <input type="checkbox" v-model="selected.stock" :disabled="flashing.active">
               <span>Stock MeshCore (skip MQTT settings)</span>
             </label>
           </li>
@@ -271,7 +271,7 @@
         <div class="medium-space"></div>
         <nav class="small-margin wrap">
         <template v-if="selected.device.type !== 'noflash'">
-          <button @click="flashDevice" :disabled="eraser.active || !flashing.supported">
+          <button @click="flashDevice" :disabled="flashing.active || eraser.active || !flashing.supported">
             <i>bolt</i>
             <span>Flash!</span>
             <div class="tooltip right max" v-if="flashing.supported">

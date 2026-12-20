@@ -194,12 +194,11 @@ export function createSetup(config) {
     };
 
     window.addEventListener('popstate', () => {
-      if(flashing.active && !flashing.error && flashing.percent < 100 && !migration.value) {
-        // Keep the pending backup prompt and serial session reachable.
+      if(flashing.active && !flashing.error && flashing.percent < 100) {
+        migration.value?.choose('cancel');
         setLocation(currentPath.value, true);
         return;
       }
-      migration.value?.choose('cancel');
       if(serialCon.opened) closeSerialCon();
       flashing.active = false;
       flashing.log = '';
@@ -293,37 +292,32 @@ export function createSetup(config) {
     };
 
     const nrfErase = async () => {
+      if(flashing.active || eraser.active) return;
       const { device } = selected;
       if(!(device.type === 'nrf52' && device.erase)) {
         console.error('nRF erase called for non-nrf device or device.erase is not defined');
         return;
       }
 
-      let data;
+      eraser.active = true;
       try {
-        data = await downloadFirmware(device.erase, config);
-      }
-      catch(e) {
-        alert(e.message);
-        return;
-      }
-
-      const dfu = new Dfu(await serialAPI.requestPort({}));
-      try {
-        eraser.active = true;
+        const data = await downloadFirmware(device.erase, config);
+        const dfu = new Dfu(await serialAPI.requestPort({}));
         await flashNrf52(dfu, data, (progress) => { eraser.percent = progress });
-        eraser.active = false;
         flashing.dfuComplete = false;
         setTimeout(() => alert('Device erase firmware has been flashed and flash has been erased.\nYou can flash MeshCore now.'), 200);
       }
       catch(e) {
         alert(`${e.message}\nDid you put the device into DFU mode before attempting erasing?`);
-        eraser.active = false;
         eraser.percent = 0;
+      }
+      finally {
+        eraser.active = false;
       }
     };
 
     const flashDevice = async () => {
+      if(flashing.active || eraser.active) return;
       const { device, firmware, wipe } = selected;
       const esp32 = device.type === 'esp32';
       const files = currentVersion.value.files;
@@ -336,31 +330,26 @@ export function createSetup(config) {
         return;
       }
 
-      let data;
-      try {
-        data = file.file ?? await downloadFirmware(file.name, config);
-      }
-      catch(e) {
-        alert(e.message);
-        return;
-      }
-
-      const port = await serialAPI.requestPort({});
+      const selection = {
+        address: esp32Address(file),
+        eraseAll: wipe,
+        paired: files.some(f => f.type === 'flash-update'),
+        stock,
+        chip: device.chip,
+      };
+      Object.assign(flashing, { active: true, percent: 0, phase: 'Downloading firmware...' });
       const onProgress = percent => {
         flashing.phase = 'Flashing...';
         flashing.percent = percent;
       };
-      flashing.phase = esp32 ? 'Checking device...' : 'Flashing...';
-      flashing.percent = 0;
-      flashing.active = true;
-
       try {
+        const data = file.file ?? await downloadFirmware(file.name, config);
+        flashing.phase = 'Select a device...';
+        const port = await serialAPI.requestPort({});
+        flashing.phase = esp32 ? 'Checking device...' : 'Flashing...';
         if(esp32) {
           const written = await flashEsp32(port, data, {
-            address: esp32Address(file),
-            eraseAll: wipe,
-            paired: files.some(f => f.type === 'flash-update'),
-            stock,
+            ...selection,
             review: reviewMigration,
             onReadProgress: fraction => {
               flashing.phase = 'Backing up data...';
@@ -369,7 +358,6 @@ export function createSetup(config) {
             terminal: log,
             onProgress,
             onLoader: (loader) => { flashing.instance = loader },
-            chip: device.chip,
           });
           if(!written) await resetFlashing();
         }
@@ -379,6 +367,7 @@ export function createSetup(config) {
         }
       }
       catch(e) {
+        if(e.name === 'NotFoundError') return resetFlashing();
         flashing.error = e.message;
       }
     };
