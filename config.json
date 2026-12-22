@@ -55,6 +55,9 @@
     },
     "meshsmith": {
       "name": "MeshSmith"
+    },
+    "waveshare": {
+      "name": "Waveshare"
     }
   },
   "device": [
@@ -1109,6 +1112,56 @@
             "files": {
               "flash-wipe": "^ThinkNode_M7_companion_observer_web-v.*-merged\\.bin$",
               "flash-update": "^ThinkNode_M7_companion_observer_web-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "maker": "waveshare",
+      "class": "observer",
+      "name": "Waveshare ESP32-S3 LR1121",
+      "tooltip": "<img class='device' src='/img/lora.svg'>",
+      "icon": "/img/lora.svg",
+      "type": "esp32",
+      "firmware": [
+        {
+          "role": "repeater",
+          "github": {
+            "type": "observer-repeater",
+            "files": {
+              "flash-wipe": "^Waveshare_S3_LR1121_repeater_observer_mqtt-v.*-merged\\.bin$",
+              "flash-update": "^Waveshare_S3_LR1121_repeater_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        },
+        {
+          "role": "roomServer",
+          "github": {
+            "type": "observer-room-server",
+            "files": {
+              "flash-wipe": "^Waveshare_S3_LR1121_room_server_observer_mqtt-v.*-merged\\.bin$",
+              "flash-update": "^Waveshare_S3_LR1121_room_server_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        },
+        {
+          "role": "companion",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^Waveshare_S3_LR1121_companion_observer_mqtt-v.*-merged\\.bin$",
+              "flash-update": "^Waveshare_S3_LR1121_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        },
+        {
+          "role": "companionWeb",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^Waveshare_S3_LR1121_companion_observer_web-v.*-merged\\.bin$",
+              "flash-update": "^Waveshare_S3_LR1121_companion_observer_web-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
         }
