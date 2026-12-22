@@ -16,6 +16,11 @@
       "icon": "smartphone",
       "title": "Companion",
       "tooltip": "MQTT Observer Companion \u2014 companion radio for the MeshCore app over WiFi, uplinks to MQTT brokers (beta)"
+    },
+    "companionWeb": {
+      "icon": "language",
+      "title": "Companion + Web Client",
+      "tooltip": "MQTT Observer Companion with a built-in browser client at the device's address. The MeshCore app can't connect over WiFi; choose Companion for that. (beta)"
     }
   },
   "notice": {
@@ -152,6 +157,16 @@
               "flash-update": "^Heltec_v3_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
+        },
+        {
+          "role": "companionWeb",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^Heltec_v3_companion_observer_web-v.*-merged\\.bin$",
+              "flash-update": "^Heltec_v3_companion_observer_web-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
         }
       ]
     },
@@ -190,6 +205,16 @@
             "files": {
               "flash-wipe": "^heltec_v4_companion_observer_mqtt-v.*-merged\\.bin$",
               "flash-update": "^heltec_v4_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        },
+        {
+          "role": "companionWeb",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^heltec_v4_companion_observer_web-v.*-merged\\.bin$",
+              "flash-update": "^heltec_v4_companion_observer_web-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
         }
@@ -1006,6 +1031,16 @@
               "flash-update": "^Xiao_S3_WIO_companion_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
+        },
+        {
+          "role": "companionWeb",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^Xiao_S3_WIO_companion_observer_web-v.*-merged\\.bin$",
+              "flash-update": "^Xiao_S3_WIO_companion_observer_web-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
         }
       ]
     },
@@ -1064,6 +1099,16 @@
             "files": {
               "flash-wipe": "^ThinkNode_M7_room_server_observer_mqtt-v.*-merged\\.bin$",
               "flash-update": "^ThinkNode_M7_room_server_observer_mqtt-v.*-[0-9a-f]{7,8}\\.bin$"
+            }
+          }
+        },
+        {
+          "role": "companionWeb",
+          "github": {
+            "type": "observer-companion",
+            "files": {
+              "flash-wipe": "^ThinkNode_M7_companion_observer_web-v.*-merged\\.bin$",
+              "flash-update": "^ThinkNode_M7_companion_observer_web-v.*-[0-9a-f]{7,8}\\.bin$"
             }
           }
         }
