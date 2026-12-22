@@ -16,8 +16,7 @@ export async function fetchJson(url) {
 }
 
 // esptool.js expects firmware as a "binary string" (one char per byte)
-export async function blobToBinaryString(blob) {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+export function bytesToBinaryString(bytes) {
   const chunkSize = 0x8000;
   let binString = '';
 
